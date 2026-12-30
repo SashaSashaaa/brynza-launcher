@@ -526,6 +526,231 @@ input[aria-invalid="true"] {
   margin-top: 20px;
 }
 
+select {
+  padding: 9px 10px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--raised);
+  border: 2px solid var(--line);
+  border-radius: 0;
+  max-width: 100%;
+}
+.block.small {
+  padding: 8px 18px 10px;
+  font-size: 18px;
+}
+.block.small:active:not(:disabled) {
+  padding: 11px 18px 7px;
+}
+.ghost[aria-pressed="true"] {
+  border-color: var(--lamp);
+}
+.ghost.danger {
+  border-color: var(--bad);
+  color: var(--bad);
+}
+.head input:not([type]) {
+  width: 150px;
+}
+.bar {
+  margin: 16px 0 12px;
+}
+.bar input[type="search"],
+.bar input:not([type]) {
+  width: 240px;
+  padding: 8px 12px;
+}
+.bar input.grow {
+  width: auto;
+}
+.grow {
+  flex: 1;
+  min-width: 0;
+}
+.select {
+  user-select: text;
+  -webkit-user-select: text;
+}
+.rows {
+  border-top: 1px solid var(--line);
+}
+.rows > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.rows .grow {
+  display: grid;
+  gap: 2px;
+  flex-basis: 220px;
+  text-align: left;
+}
+.rows button.grow {
+  padding: 0;
+  background: none;
+  border: 0;
+}
+.rows .grow span {
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.rows strong {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.rows .ghost {
+  padding: 5px 11px;
+  font-size: 14px;
+}
+.rows .picked {
+  box-shadow: inset 4px 0 0 var(--lamp);
+  background: var(--raised);
+}
+.rows .off .grow {
+  opacity: 0.55;
+}
+.rows img,
+.noicon {
+  width: 44px;
+  height: 44px;
+  background: var(--raised);
+}
+.world > ul {
+  flex-basis: 100%;
+}
+.world > ul li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 4px 16px;
+  font-size: 14px;
+  color: var(--muted);
+}
+.more {
+  align-self: center;
+  margin: 16px 0;
+}
+.split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 28px;
+  min-height: 0;
+  flex: 1;
+}
+.split .settings {
+  align-content: start;
+}
+.pick {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 260px;
+}
+.pick .versions {
+  flex: 1 1 200px;
+  overflow-y: auto;
+}
+.skins,
+.editor {
+  grid-template-columns: minmax(0, 1fr) 260px;
+}
+.split aside {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.viewer {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 8px;
+  background: var(--raised);
+}
+.viewer canvas {
+  cursor: grab;
+}
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  gap: 10px;
+  align-content: start;
+}
+.grid button {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 12px 6px 8px;
+  background: var(--raised);
+  border: 2px solid transparent;
+}
+.grid button:hover {
+  border-color: var(--line);
+}
+.grid [aria-pressed="true"] {
+  border-color: var(--lamp);
+}
+.grid canvas {
+  width: 64px;
+  height: 128px;
+  image-rendering: pixelated;
+}
+.grid span {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.board {
+  overflow: auto;
+  background: #131218;
+  min-height: 300px;
+}
+.board canvas {
+  display: block;
+  margin: 0 auto;
+  cursor: crosshair;
+  touch-action: none;
+}
+.palette {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 4px;
+}
+.palette button {
+  aspect-ratio: 1;
+  padding: 0;
+  border: 2px solid var(--line);
+}
+.palette [aria-pressed="true"] {
+  border-color: var(--ink);
+  outline: 2px solid var(--lamp);
+}
+input[type="color"] {
+  width: 44px;
+  height: 28px;
+  padding: 0;
+  background: none;
+  border: 2px solid var(--line);
+}
+.advice {
+  margin-bottom: 14px;
+  border-left: 4px solid var(--lamp);
+  background: var(--raised);
+}
+.advice li {
+  display: grid;
+  padding: 9px 14px;
+}
+.advice span {
+  color: var(--muted);
+}
+
 @media (max-width: 960px) {
   .access li {
     grid-template-columns: 10px 190px minmax(0, 1fr);
@@ -535,4 +760,27 @@ input[aria-invalid="true"] {
   .cells.wait {
     animation: none;
   }
+}
+.check input[type="range"] {
+  width: 110px;
+  height: auto;
+}
+.rows:empty {
+  border: 0;
+}
+select {
+  appearance: none;
+  -webkit-appearance: none;
+  min-height: 40px;
+  padding: 7px 34px 7px 12px;
+  background:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%) right 17px center / 6px 6px no-repeat,
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%) right 11px center / 6px 6px no-repeat,
+    var(--raised);
+}
+.split aside .row {
+  gap: 8px;
+}
+.split aside .ghost {
+  padding: 6px 11px;
 }

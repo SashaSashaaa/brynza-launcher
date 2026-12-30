@@ -13,6 +13,17 @@ pub enum Provider {
     #[default]
     Offline,
     Ely,
+    Microsoft,
+}
+
+impl Provider {
+    pub fn key(self) -> &'static str {
+        match self {
+            Provider::Offline => "offline",
+            Provider::Ely => "ely",
+            Provider::Microsoft => "microsoft",
+        }
+    }
 }
 
 /// Токенів тут немає й не буде: вони зберігатимуться лише в системному сховищі.
@@ -22,6 +33,7 @@ pub struct Settings {
     pub provider: Provider,
     pub nickname: String,
     pub instance_id: Option<String>,
+    pub skin_id: Option<String>,
     pub version_id: Option<String>,
     pub memory_mb: u32,
     pub java_path: Option<String>,
@@ -36,6 +48,7 @@ impl Default for Settings {
             provider: Provider::Offline,
             nickname: String::new(),
             instance_id: None,
+            skin_id: None,
             version_id: None,
             memory_mb: 2048,
             java_path: None,
@@ -94,19 +107,20 @@ impl Store {
         Ok(raw.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default())
     }
 
-    pub fn ely_profile(&self) -> Result<Option<Profile>> {
+    pub fn profile(&self, p: Provider) -> Result<Option<Profile>> {
         let raw: Option<String> = self
             .db
-            .query_row("SELECT value FROM settings WHERE key = 'ely'", [], |r| r.get(0))
+            .query_row("SELECT value FROM settings WHERE key = ?1", [p.key()], |r| r.get(0))
             .optional()?;
         Ok(raw.and_then(|s| serde_json::from_str(&s).ok()))
     }
 
-    pub fn set_ely_profile(&self, profile: Option<&Profile>) -> Result<()> {
+    pub fn set_profile(&self, provider: Provider, profile: Option<&Profile>) -> Result<()> {
         match profile {
-            Some(p) => self.put("ely", p),
+            Some(p) => self.put(provider.key(), p),
             None => {
-                self.db.execute("DELETE FROM settings WHERE key = 'ely'", [])?;
+                self.db
+                    .execute("DELETE FROM settings WHERE key = ?1", [provider.key()])?;
                 Ok(())
             }
         }

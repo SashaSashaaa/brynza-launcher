@@ -1,0 +1,491 @@
+use crate::{cancellable, idle, progress_sink, text, App, CmdResult, Outcome};
+use base64::Engine;
+use brynza_core::{
+    content::{self, Entry, Found, Item, Kind},
+    diagnostics::{self, Advice},
+    instances::Instance,
+    loaders::{self, Loader},
+    settings::Provider,
+    skins::{self, Skin},
+    worlds::{self, World},
+    Error,
+};
+use std::{collections::HashSet, path::PathBuf};
+use tauri::{AppHandle, State};
+use tauri_plugin_dialog::DialogExt;
+
+const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
+
+pub fn dir(app: &App, id: &str) -> CmdResult<PathBuf> {
+    app.installer.paths.instance(id).map_err(text)
+}
+
+fn entries(app: &App, id: &str) -> CmdResult<Vec<Entry>> {
+    app.store.lock().unwrap().content(&dir(app, id)?, id).map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn instances(app: State<'_, App>) -> CmdResult<Vec<Instance>> {
+    app.store.lock().unwrap().instances().map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn save_instance(app: State<'_, App>, mut instance: Instance) -> CmdResult<Instance> {
+    let store = app.store.lock().unwrap();
+    if instance.id.is_empty() {
+        let first = store.instances().map_err(text)?.is_empty();
+        instance.id = if first {
+            "default".into()
+        } else {
+            brynza_core::instances::new_id()
+        };
+    }
+    store.put_instance(&instance).map_err(text)?;
+    Ok(instance)
+}
+
+#[tauri::command(async)]
+pub fn copy_instance(app: State<'_, App>, id: String) -> CmdResult<Instance> {
+    app.store
+        .lock()
+        .unwrap()
+        .copy_instance(&app.installer.paths, &id)
+        .map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn delete_instance(app: State<'_, App>, id: String) -> CmdResult<()> {
+    idle(&app)?;
+    let d = dir(&app, &id)?;
+    if d.exists() {
+        trash::delete(&d).map_err(|e| format!("Не вдалося перемістити профіль у кошик: {e}"))?;
+    }
+    app.store.lock().unwrap().delete_instance(&id).map_err(text)
+}
+
+#[tauri::command]
+pub async fn loader_versions(app: State<'_, App>, loader: Loader, version_id: String) -> CmdResult<Vec<String>> {
+    loaders::versions(&app.installer.downloader, loader, &version_id)
+        .await
+        .map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn content_list(app: State<'_, App>, id: String) -> CmdResult<Vec<Entry>> {
+    entries(&app, &id)
+}
+
+#[tauri::command]
+pub async fn content_search(
+    app: State<'_, App>,
+    id: Option<String>,
+    kind: Kind,
+    query: String,
+    offset: u32,
+) -> CmdResult<Found> {
+    let inst = id
+        .map(|i| app.store.lock().unwrap().instance(&i))
+        .transpose()
+        .map_err(text)?;
+    content::search(&app.installer.downloader, kind, &query, inst.as_ref(), offset)
+        .await
+        .map_err(text)
+}
+
+async fn install(handle: &AppHandle, app: &App, inst: &Instance, project: &str, kind: Kind) -> CmdResult<Outcome> {
+    let have: HashSet<String> = entries(app, &inst.id)?
+        .into_iter()
+        .filter_map(|e| e.project_id)
+        .collect();
+    let (d, dl, progress) = (dir(app, &inst.id)?, &app.installer.downloader, progress_sink(handle));
+    let work = async {
+        let items = content::plan(dl, inst, &have, project, kind).await?;
+        content::fetch(dl, &d, &items, &progress).await?;
+        Ok(items)
+    };
+    finish(app, inst, cancellable(app, work).await?)
+}
+
+fn finish(app: &App, inst: &Instance, items: Option<Vec<Item>>) -> CmdResult<Outcome> {
+    let Some(items) = items else {
+        return Ok(Outcome::Cancelled);
+    };
+    app.store
+        .lock()
+        .unwrap()
+        .put_content(&dir(app, &inst.id)?, &inst.id, &items)
+        .map_err(text)?;
+    Ok(Outcome::Done)
+}
+
+#[tauri::command]
+pub async fn content_install(
+    handle: AppHandle,
+    app: State<'_, App>,
+    id: String,
+    project: String,
+    kind: Kind,
+) -> CmdResult<Outcome> {
+    let inst = app.store.lock().unwrap().instance(&id).map_err(text)?;
+    install(&handle, &app, &inst, &project, kind).await
+}
+
+#[tauri::command]
+pub async fn content_updates(app: State<'_, App>, id: String) -> CmdResult<Vec<String>> {
+    let inst = app.store.lock().unwrap().instance(&id).map_err(text)?;
+    let list = content::updates(&app.installer.downloader, &inst, &entries(&app, &id)?)
+        .await
+        .map_err(text)?;
+    Ok(list.into_iter().map(|i| i.title).collect())
+}
+
+#[tauri::command]
+pub async fn content_update_all(handle: AppHandle, app: State<'_, App>, id: String) -> CmdResult<Outcome> {
+    idle(&app)?;
+    let inst = app.store.lock().unwrap().instance(&id).map_err(text)?;
+    let (list, d, dl, progress) = (
+        entries(&app, &id)?,
+        dir(&app, &id)?,
+        &app.installer.downloader,
+        progress_sink(&handle),
+    );
+    let work = async {
+        let items = content::updates(dl, &inst, &list).await?;
+        content::fetch(dl, &d, &items, &progress).await?;
+        Ok(items)
+    };
+    let done = cancellable(&app, work).await?;
+    finish(&app, &inst, done)
+}
+
+#[tauri::command(async)]
+pub fn content_toggle(app: State<'_, App>, id: String, kind: Kind, file: String, enabled: bool) -> CmdResult<()> {
+    idle(&app)?;
+    content::toggle(&dir(&app, &id)?, kind, &file, enabled).map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn content_remove(app: State<'_, App>, id: String, kind: Kind, file: String) -> CmdResult<()> {
+    idle(&app)?;
+    app.store
+        .lock()
+        .unwrap()
+        .remove_content(&dir(&app, &id)?, &id, kind, &file)
+        .map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn content_add(handle: AppHandle, app: State<'_, App>, id: String) -> CmdResult<()> {
+    let files = handle
+        .dialog()
+        .file()
+        .add_filter("Моди й набори", &["jar", "zip"])
+        .blocking_pick_files();
+    for f in files.unwrap_or_default() {
+        content::add_file(&dir(&app, &id)?, &f.into_path().map_err(|e| e.to_string())?).map_err(text)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn pack_import(
+    handle: AppHandle,
+    app: State<'_, App>,
+    project: Option<String>,
+) -> CmdResult<Option<Instance>> {
+    let (dl, paths, progress) = (&app.installer.downloader, &app.installer.paths, progress_sink(&handle));
+    let picked = match &project {
+        Some(_) => None,
+        None => {
+            let Some(f) = handle
+                .dialog()
+                .file()
+                .add_filter("Модпак", &["mrpack"])
+                .blocking_pick_file()
+            else {
+                return Ok(None);
+            };
+            Some(f.into_path().map_err(|e| e.to_string())?)
+        }
+    };
+    let work = async {
+        let bytes = match (&project, &picked) {
+            (Some(p), _) => content::modpack_file(dl, p).await?,
+            (_, Some(f)) => tokio::fs::read(f).await.map_err(Error::io(f))?,
+            _ => unreachable!(),
+        };
+        content::import_pack(paths, dl, bytes, &progress).await
+    };
+    let Some((inst, items)) = cancellable(&app, work).await? else {
+        return Ok(None);
+    };
+    app.store.lock().unwrap().put_instance(&inst).map_err(text)?;
+    finish(&app, &inst, Some(items))?;
+    Ok(Some(inst))
+}
+
+#[tauri::command]
+pub async fn pack_export(handle: AppHandle, app: State<'_, App>, id: String) -> CmdResult<bool> {
+    let inst = app.store.lock().unwrap().instance(&id).map_err(text)?;
+    let name = format!("{}.mrpack", inst.name.replace(['/', '\\', ':'], "-"));
+    let Some(to) = handle
+        .dialog()
+        .file()
+        .set_file_name(name)
+        .add_filter("Модпак", &["mrpack"])
+        .blocking_save_file()
+    else {
+        return Ok(false);
+    };
+    let to = to.into_path().map_err(|e| e.to_string())?;
+    content::export_pack(
+        &app.installer.downloader,
+        &inst,
+        &dir(&app, &id)?,
+        &entries(&app, &id)?,
+        &to,
+    )
+    .await
+    .map_err(text)?;
+    Ok(true)
+}
+
+#[tauri::command(async)]
+pub fn world_list(app: State<'_, App>, id: String) -> CmdResult<Vec<World>> {
+    worlds::list(&app.installer.paths, &id).map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn world_backup(app: State<'_, App>, id: String, world: String) -> CmdResult<()> {
+    idle(&app)?;
+    worlds::backup(&app.installer.paths, &id, &world)
+        .map(|_| ())
+        .map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn world_restore(app: State<'_, App>, id: String, world: String, file: String) -> CmdResult<()> {
+    idle(&app)?;
+    worlds::restore(&app.installer.paths, &id, &world, &file).map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn world_forget(app: State<'_, App>, id: String, world: String, file: String) -> CmdResult<()> {
+    worlds::delete_backup(&app.installer.paths, &id, &world, &file).map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn diagnose(app: State<'_, App>, id: String, tail: String) -> CmdResult<Vec<Advice>> {
+    let since = app
+        .store
+        .lock()
+        .unwrap()
+        .instance(&id)
+        .map_err(text)?
+        .last_played
+        .unwrap_or(0);
+    let report = diagnostics::crash_report(&dir(&app, &id)?, since).unwrap_or_default();
+    Ok(diagnostics::analyse(&format!("{tail}\n{report}")))
+}
+
+#[tauri::command(async)]
+pub fn skin_list(app: State<'_, App>) -> CmdResult<Vec<Skin>> {
+    app.store.lock().unwrap().skins(&app.installer.paths).map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn skin_save(
+    app: State<'_, App>,
+    id: Option<String>,
+    name: String,
+    tags: String,
+    slim: bool,
+    png: String,
+) -> CmdResult<String> {
+    let bytes = B64.decode(png).map_err(|e| e.to_string())?;
+    app.store
+        .lock()
+        .unwrap()
+        .put_skin(
+            &app.installer.paths,
+            id.as_deref(),
+            &name,
+            &tags,
+            Some(slim),
+            "редактор",
+            &bytes,
+        )
+        .map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn skin_import(handle: AppHandle, app: State<'_, App>, folder: bool) -> CmdResult<u32> {
+    let dialog = handle.dialog().file();
+    let files: Vec<PathBuf> = if folder {
+        let Some(d) = dialog.blocking_pick_folder() else {
+            return Ok(0);
+        };
+        let d = d.into_path().map_err(|e| e.to_string())?;
+        let list = std::fs::read_dir(d)
+            .map_err(|e| e.to_string())?
+            .flatten()
+            .map(|e| e.path());
+        list.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")))
+            .collect()
+    } else {
+        dialog
+            .add_filter("Скін", &["png"])
+            .blocking_pick_files()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|f| f.into_path().ok())
+            .collect()
+    };
+    let (mut count, mut last) = (0, None);
+    for f in &files {
+        let name = f.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        let size = std::fs::metadata(f).map_or(u64::MAX, |m| m.len());
+        let saved = if size > 1024 * 1024 {
+            Err("Файл завеликий: скін має бути до 1 МБ.".to_string())
+        } else {
+            let bytes = std::fs::read(f).map_err(|e| e.to_string())?;
+            app.store
+                .lock()
+                .unwrap()
+                .put_skin(&app.installer.paths, None, &name, "", None, "файл", &bytes)
+                .map_err(text)
+        };
+        match saved {
+            Ok(_) => count += 1,
+            Err(e) => last = Some(format!("{name}: {e}")),
+        }
+    }
+    match last {
+        Some(e) if count == 0 => Err(e),
+        _ => Ok(count),
+    }
+}
+
+#[tauri::command]
+pub async fn skin_import_url(app: State<'_, App>, url: String) -> CmdResult<()> {
+    if !url.starts_with("https://") {
+        return Err("Посилання має починатися з https://".into());
+    }
+    let bytes = app
+        .installer
+        .downloader
+        .get_limited(&url, 1024 * 1024)
+        .await
+        .map_err(text)?;
+    let name = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or("")
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(".png")
+        .to_string();
+    app.store
+        .lock()
+        .unwrap()
+        .put_skin(&app.installer.paths, None, &name, "", None, &url, &bytes)
+        .map(|_| ())
+        .map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn skin_delete(app: State<'_, App>, id: String) -> CmdResult<()> {
+    app.store
+        .lock()
+        .unwrap()
+        .delete_skin(&app.installer.paths, &id)
+        .map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn skin_export(handle: AppHandle, app: State<'_, App>, id: String, name: String) -> CmdResult<bool> {
+    let from = skins::file(&app.installer.paths, &id).map_err(text)?;
+    let name = format!("{}.png", name.replace(['/', '\\', ':'], "-"));
+    let Some(to) = handle
+        .dialog()
+        .file()
+        .set_file_name(name)
+        .add_filter("PNG", &["png"])
+        .blocking_save_file()
+    else {
+        return Ok(false);
+    };
+    std::fs::copy(from, to.into_path().map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+    Ok(true)
+}
+
+/// Стандартний скін береться з уже завантаженої гри, а не з лаунчера.
+#[tauri::command(async)]
+pub fn skin_template(app: State<'_, App>, slim: bool) -> CmdResult<String> {
+    let names: &[&str] = if slim {
+        &["player/slim/alex", "alex"]
+    } else {
+        &["player/wide/steve", "steve"]
+    };
+    let dirs = std::fs::read_dir(app.installer.paths.root.join("versions"))
+        .into_iter()
+        .flatten()
+        .flatten();
+    for d in dirs {
+        let jar = d
+            .path()
+            .join(d.file_name())
+            .with_file_name(format!("{}.jar", d.file_name().to_string_lossy()));
+        for n in names {
+            if let Ok(b) = loaders::read_entry(&jar, &format!("assets/minecraft/textures/entity/{n}.png")) {
+                return Ok(B64.encode(skins::normalize(&b, Some(slim)).map_err(text)?.0));
+            }
+        }
+    }
+    Err("Стандартні скіни беруться з гри: спершу завантаж будь-яку версію від 1.8.".into())
+}
+
+/// Повертає пояснення, що сталося: для кожного входу шлях свій.
+#[tauri::command]
+pub async fn skin_apply(handle: AppHandle, app: State<'_, App>, id: String, instance: String) -> CmdResult<String> {
+    let (skin, mut settings, inst) = {
+        let store = app.store.lock().unwrap();
+        let skin = store
+            .skins(&app.installer.paths)
+            .map_err(text)?
+            .into_iter()
+            .find(|s| s.id == id);
+        (
+            skin.ok_or("Скін не знайдено.")?,
+            store.load().map_err(text)?,
+            store.instance(&instance).map_err(text)?,
+        )
+    };
+    let png = std::fs::read(skins::file(&app.installer.paths, &id).map_err(text)?).map_err(|e| e.to_string())?;
+    match settings.provider {
+        Provider::Microsoft => {
+            crate::microsoft_skin(&app, png, skin.slim).await.map_err(text)?;
+            Ok("Скін застосовано до акаунта Microsoft.".into())
+        }
+        Provider::Ely => {
+            if skin_export(handle.clone(), app, id, skin.name)? {
+                crate::open_site(handle, "ely-skins".into())?;
+                Ok("ely.by приймає скіни лише через сайт: завантаж збережений файл там.".into())
+            } else {
+                Ok("Скасовано.".into())
+            }
+        }
+        Provider::Offline => {
+            if inst.loader.is_none() {
+                return Err("Щоб побачити свій скін в одиночній грі, потрібен мод CustomSkinLoader. Вибери профіль із Fabric, Quilt, Forge або NeoForge.".into());
+            }
+            if !skins::has_loader_mod(&entries(&app, &inst.id)?) {
+                install(&handle, &app, &inst, content::CUSTOM_SKIN_LOADER, Kind::Mod).await?;
+            }
+            settings.skin_id = Some(id);
+            app.store.lock().unwrap().save(&settings).map_err(text)?;
+            Ok(format!("Скін з'явиться в профілі «{}» після запуску гри.", inst.name))
+        }
+    }
+}

@@ -56,3 +56,8 @@ export const formatDate = (iso: string) =>
   new Date(iso).toLocaleDateString("uk-UA", { day: "numeric", month: "long", year: "numeric" });
 
 export const errorText = (e: unknown) => (typeof e === "string" ? e : String(e));
+
+export const LOADERS = { fabric: "Fabric", quilt: "Quilt", forge: "Forge", neoforge: "NeoForge" } as const;
+export const formatTime = (sec: number) =>
+  new Date(sec * 1000).toLocaleString("uk-UA", { dateStyle: "medium", timeStyle: "short" });
+export const compact = (n: number) => new Intl.NumberFormat("uk-UA", { notation: "compact" }).format(n);

@@ -24,14 +24,25 @@ Windows і Linux: спершу [залежності Tauri](https://v2.tauri.app
 | Етап | Стан |
 |---|---|
 | 1. Офлайн-вхід і запуск ванільної гри | Готово |
-| 2. ely.by та authlib-injector | Ні |
-| 3. Вхід через Microsoft | Ні (потрібне схвалення: https://aka.ms/mce-reviewappid) |
-| 4. Профілі та Java | Частково: Java підбирається сама, папка гри поки одна |
-| 5–10 | Ні |
+| 2. ely.by та authlib-injector | Написано; вхід справжнім акаунтом не перевірено |
+| 3. Вхід через Microsoft | Написано; потрібні `BRYNZA_MS_CLIENT_ID` і схвалення: https://aka.ms/mce-reviewappid |
+| 4. Профілі та Java | Готово |
+| 5. Fabric і Modrinth | Готово |
+| 6. Бібліотека скінів | Готово; на ely.by скін завантажується вручну, бо публічного API немає |
+| 7. Редактор скінів і 3D-перегляд | Готово |
+| 8. Forge, NeoForge, Quilt, збірки .mrpack | Готово |
+| 9. Копії світів і діагностика падінь | Готово |
+| 10. Реліз | Збірка й чернетка релізу в GitHub Actions; підпису й автооновлення немає |
+
+## Реліз
+
+Тег `v0.1.0` запускає збірку для macOS, Windows і Linux та створює чернетку релізу з файлами й SHA-256.
+Без платного Apple Developer macOS блокує перший запуск завантаженого файлу: «Системні параметри → Приватність і безпека → Усе одно відкрити».
+Вхід Microsoft: ID застосунку Azure додається у змінну репозиторію `BRYNZA_MS_CLIENT_ID` (або у змінну середовища під час збірки).
 
 ## Будова
 
-- `crates/core` — логіка без інтерфейсу: `versions` (маніфести, правила), `download` (SHA-1, повтори), `install`, `java`, `launch`, `logs`, `auth`, `settings` (SQLite).
+- `crates/core` — логіка без інтерфейсу: `versions` (маніфести, правила), `download` (SHA-1, повтори), `install`, `java`, `launch`, `logs`, `auth`, `ely`, `injector`, `microsoft`, `instances`, `loaders`, `content` (Modrinth), `skins`, `worlds`, `diagnostics`, `settings` (SQLite).
 - `src-tauri` — вікно й команди для інтерфейсу.
 - `src` — інтерфейс на React.
 
@@ -42,7 +53,9 @@ cargo test -p brynza-core
 npm test
 # справжня гра без інтерфейсу: папка, версія, секунди
 cargo run -p brynza-core --example run -- /tmp/brynza-test 1.12.2 60
+# мережеві перевірки Modrinth
+cargo test -p brynza-core --test net -- --ignored
 ```
 
 `BRYNZA_HOME=/шлях` переносить усі дані лаунчера в іншу папку.
-Лаунчер звертається лише до: `*.mojang.com`, `resources.download.minecraft.net`, `libraries.minecraft.net`.
+Лаунчер звертається до серверів Mojang і Microsoft, а за потреби — ely.by, GitHub (authlib-injector, оновлення), Modrinth, Fabric, Quilt, Forge, NeoForge і до адреси скіна, яку вводить користувач.

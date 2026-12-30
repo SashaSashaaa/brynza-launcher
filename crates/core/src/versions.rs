@@ -200,12 +200,12 @@ impl Rule {
             return false;
         }
         let Some(os) = &self.os else { return true };
-        let name = os.name.as_deref().map_or(true, |n| n == t.mojang_os());
-        let arch = os.arch.as_deref().map_or(true, |a| Arch::parse(a) == Some(t.arch));
+        let name = os.name.as_deref().is_none_or(|n| n == t.mojang_os());
+        let arch = os.arch.as_deref().is_none_or(|a| Arch::parse(a) == Some(t.arch));
         let version = os
             .version
             .as_deref()
-            .map_or(true, |v| Regex::new(v).is_ok_and(|re| re.is_match(&t.os_version)));
+            .is_none_or(|v| Regex::new(v).is_ok_and(|re| re.is_match(&t.os_version)));
         name && arch && version
     }
 }

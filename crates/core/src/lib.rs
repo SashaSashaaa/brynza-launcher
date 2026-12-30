@@ -1,5 +1,7 @@
 //! Логіка лаунчера без залежності від інтерфейсу.
 pub mod auth;
+pub mod content;
+pub mod diagnostics;
 pub mod download;
 pub mod ely;
 pub mod error;
@@ -10,10 +12,13 @@ pub mod java;
 pub mod launch;
 pub mod loaders;
 pub mod logs;
+pub mod microsoft;
 pub mod paths;
 pub mod platform;
 pub mod settings;
+pub mod skins;
 pub mod versions;
+pub mod worlds;
 
 pub use error::{Error, Result};
 

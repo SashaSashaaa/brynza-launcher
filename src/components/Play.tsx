@@ -1,35 +1,17 @@
 import { useEffect, useRef, useState } from "react";
-import type { Phase } from "../App";
-import { api, type Profile, type Progress, type Provider, type Settings, type Version } from "../api";
-import { ElyLogin } from "./ElyLogin";
-import { formatDate, kindLabel, megabytes, nicknameError, percent } from "../lib";
+import { api, type Provider } from "../api";
+import { useApp } from "../ctx";
+import { formatDate, kindLabel, LOADERS, nicknameError } from "../lib";
 import { drawScene, SCENE_H, SCENE_W } from "../scene";
-
-interface Props {
-  settings: Settings;
-  change: (patch: Partial<Settings>) => void;
-  ely: Profile | null;
-  setEly: (p: Profile | null) => void;
-  onError: (e: unknown) => void;
-  versionId: string | null;
-  version: Version | null;
-  listError: string | null;
-  offlineList: boolean;
-  retry: () => void;
-  phase: Phase;
-  progress: Progress | null;
-  onPlay: () => void;
-  onCancel: () => void;
-  onStop: () => void;
-  onPickVersion: () => void;
-}
+import { SignIn } from "./Account";
+import { Loading, Tabs } from "./ui";
 
 const ACCESS: Record<Provider, [boolean, string, string][]> = {
   offline: [
     [true, "Одиночна гра", "Після першого завантаження працює без інтернету"],
     [true, "Гра в локальній мережі", "Світ має відкрити гравець, який теж увійшов офлайн"],
     [true, "Сервери з online-mode=false", "Нік там не захищений: на серверах без AuthMe ним може зайти будь-хто"],
-    [false, "Офіційні сервери та Realms", "Потрібен вхід через Microsoft — він з'явиться пізніше"],
+    [false, "Офіційні сервери та Realms", "Потрібен вхід через Microsoft"],
     [false, "Власний скін", "Щоб побачити свій скін в одиночній грі, потрібен мод CustomSkinLoader"],
   ],
   ely: [
@@ -38,134 +20,141 @@ const ACCESS: Record<Provider, [boolean, string, string][]> = {
     [true, "Власний скін", "Скін із твого профілю ely.by. Плагіни серверів можуть його замінити"],
     [false, "Офіційні сервери та Realms", "Вони приймають лише вхід через Microsoft"],
   ],
+  microsoft: [
+    [true, "Одиночна гра", "Без інтернету гра запуститься під тим самим ніком"],
+    [true, "Офіційні сервери та Realms", "Для Realms потрібна окрема підписка"],
+    [true, "Власний скін", "Застосувати можна в розділі «Скіни»"],
+  ],
 };
+const TITLE = { offline: "в офлайн-режимі", ely: "з ely.by", microsoft: "з Microsoft" };
 
-export function Play(p: Props) {
+export function Play() {
+  const { settings, change, accounts, setAccount, list, listError, retry, inst, phase, work, act, go } = useApp();
   const canvas = useRef<HTMLCanvasElement>(null);
   const [touched, setTouched] = useState(false);
-  const isEly = p.settings.provider === "ely";
-  const nickError = isEly ? null : nicknameError(p.settings.nickname);
-  const showNickError = nickError && (touched || p.settings.nickname !== "");
+  const { provider } = settings;
+  const version = list?.versions.find((v) => v.id === inst?.versionId);
+  const nickError = provider === "offline" ? nicknameError(settings.nickname) : null;
+  const showNickError = nickError && (touched || settings.nickname !== "");
+  const account = accounts[provider];
 
   useEffect(() => {
     const ctx = canvas.current?.getContext("2d");
-    if (ctx) drawScene(ctx, p.versionId ?? "brynza");
-  }, [p.versionId]);
+    if (ctx) drawScene(ctx, inst ? inst.id + inst.versionId : "brynza");
+  }, [inst]);
 
   return (
     <>
       <section className="hero">
         <canvas ref={canvas} width={SCENE_W} height={SCENE_H} aria-hidden />
         <div className="hero-text">
-          <h1>{p.versionId ?? "Версію не вибрано"}</h1>
-          {p.version && (
+          <h1>{inst?.name ?? "Немає профілю"}</h1>
+          {inst && (
             <p>
-              {kindLabel(p.version)}, {formatDate(p.version.releaseTime)}
-              {p.version.installed ? " · завантажено" : ""}
+              {inst.versionId}
+              {inst.loader && ` · ${LOADERS[inst.loader]}`}
+              {version && ` · ${kindLabel(version)}, ${formatDate(version.releaseTime)}`}
+              {version?.installed && " · завантажено"}
             </p>
           )}
         </div>
-        <button className="ghost" onClick={p.onPickVersion} disabled={p.phase === "working"}>
-          Змінити версію
+        <button className="ghost" onClick={() => go("instances")} disabled={phase === "working"}>
+          Змінити профіль
         </button>
       </section>
-
-      {(p.listError || p.offlineList) && (
+      {(listError || list?.offline) && (
         <p className="hint-line">
-          {p.listError ?? "Немає мережі: можна грати у вже завантажені версії."}{" "}
-          <button className="link" onClick={p.retry}>
+          {listError ?? "Немає мережі: можна грати у вже завантажені версії."}{" "}
+          <button className="link" onClick={retry}>
             Спробувати ще раз
           </button>
         </p>
       )}
-
-      {p.phase === "idle" && (
-        <div className="tabs" role="group" aria-label="Спосіб входу">
-          {(["offline", "ely"] as const).map((id) => (
-            <button key={id} aria-pressed={p.settings.provider === id} onClick={() => p.change({ provider: id })}>
-              {id === "ely" ? "ely.by" : "Офлайн"}
-            </button>
-          ))}
-        </div>
+      {phase === "idle" && (
+        <Tabs
+          label="Спосіб входу"
+          value={provider}
+          options={[
+            ["offline", "Офлайн"],
+            ["ely", "ely.by"],
+            ["microsoft", "Microsoft"],
+          ]}
+          onChange={(p) => change({ provider: p })}
+        />
       )}
-      {isEly && !p.ely && p.phase === "idle" ? (
-        <ElyLogin onLogin={p.setEly} />
+      {phase === "working" ? (
+        <div className="launch">
+          <Loading />
+        </div>
+      ) : provider !== "offline" && !account && phase === "idle" ? (
+        <SignIn provider={provider} />
       ) : (
         <form
           className="launch"
           onSubmit={(e) => {
             e.preventDefault();
             setTouched(true);
-            if (!nickError && p.phase === "idle") p.onPlay();
+            if (inst && !nickError && phase === "idle") void work(() => api.play(inst.id));
           }}
         >
-          {p.phase === "working" ? (
-            <Loading progress={p.progress} onCancel={p.onCancel} />
+          {provider === "offline" ? (
+            <div className="field">
+              <label htmlFor="nick">Нік для офлайн-гри</label>
+              <input
+                id="nick"
+                value={settings.nickname}
+                placeholder="Steve_2026"
+                autoComplete="off"
+                autoCapitalize="off"
+                spellCheck={false}
+                maxLength={32}
+                disabled={phase === "running"}
+                aria-invalid={!!showNickError}
+                aria-describedby="nick-note"
+                onChange={(e) => change({ nickname: e.target.value })}
+                onBlur={() => setTouched(true)}
+              />
+              <span id="nick-note" className={showNickError ? "note bad" : "note"}>
+                {showNickError ? nickError : "За ніком гра розпізнає твій інвентар. Новий нік — новий гравець."}
+              </span>
+            </div>
           ) : (
-            <>
-              {isEly ? (
-                <div className="field">
-                  <span className="label">Акаунт ely.by</span>
-                  <strong className="who">{p.ely?.name}</strong>
-                  <span className="row note">
-                    <button
-                      type="button"
-                      className="link"
-                      onClick={() => void api.openSite("ely-skins").catch(p.onError)}
-                    >
-                      Змінити скін на ely.by
-                    </button>
-                    {p.phase === "idle" && (
-                      <button
-                        type="button"
-                        className="link"
-                        onClick={() => void api.elyLogout().then(() => p.setEly(null), p.onError)}
-                      >
-                        Вийти
-                      </button>
-                    )}
-                  </span>
-                </div>
-              ) : (
-                <div className="field">
-                  <label htmlFor="nick">Нік для офлайн-гри</label>
-                  <input
-                    id="nick"
-                    value={p.settings.nickname}
-                    placeholder="Steve_2026"
-                    autoComplete="off"
-                    autoCapitalize="off"
-                    spellCheck={false}
-                    maxLength={32}
-                    disabled={p.phase === "running"}
-                    aria-invalid={!!showNickError}
-                    aria-describedby="nick-note"
-                    onChange={(e) => p.change({ nickname: e.target.value })}
-                    onBlur={() => setTouched(true)}
-                  />
-                  <span id="nick-note" className={showNickError ? "note bad" : "note"}>
-                    {showNickError ? nickError : "За ніком гра розпізнає твій інвентар. Новий нік — новий гравець."}
-                  </span>
-                </div>
+            <div className="field">
+              <span className="label">Акаунт {provider === "ely" ? "ely.by" : "Microsoft"}</span>
+              <strong className="who">{account?.name}</strong>
+              {phase === "idle" && (
+                <span className="row">
+                  <button
+                    type="button"
+                    className="link"
+                    onClick={() =>
+                      void act(async () => {
+                        await api.logout(provider);
+                        setAccount(provider, null);
+                      })
+                    }
+                  >
+                    Вийти
+                  </button>
+                </span>
               )}
-              {p.phase === "running" ? (
-                <button type="button" className="block stop" onClick={p.onStop}>
-                  Зупинити гру
-                </button>
-              ) : (
-                <button type="submit" className="block play" disabled={!p.versionId}>
-                  {p.version && !p.version.installed ? "Завантажити й грати" : "Грати"}
-                </button>
-              )}
-            </>
+            </div>
+          )}
+          {phase === "running" ? (
+            <button type="button" className="block stop" onClick={() => void api.stopGame()}>
+              Зупинити гру
+            </button>
+          ) : (
+            <button className="block play" disabled={!inst}>
+              {version && !version.installed ? "Завантажити й грати" : "Грати"}
+            </button>
           )}
         </form>
       )}
-
       <section className="access" aria-labelledby="access-title">
-        <h2 id="access-title">Що доступно {isEly ? "з ely.by" : "в офлайн-режимі"}</h2>
+        <h2 id="access-title">Що доступно {TITLE[provider]}</h2>
         <ul>
-          {ACCESS[p.settings.provider].map(([ok, name, detail]) => (
+          {ACCESS[provider].map(([ok, name, detail]) => (
             <li key={name} className={ok ? "yes" : "no"}>
               <span className="mark" aria-hidden />
               <strong>
@@ -178,39 +167,5 @@ export function Play(p: Props) {
         </ul>
       </section>
     </>
-  );
-}
-
-const CELLS = 32;
-
-function Loading({ progress, onCancel }: { progress: Progress | null; onCancel: () => void }) {
-  const pct = progress && percent(progress);
-  const lit = pct == null ? 0 : Math.round((pct / 100) * CELLS);
-  return (
-    <div className="loading">
-      <div className="loading-head">
-        <span>{progress?.stage ?? "Готуюся"}</span>
-        {progress && pct != null && (
-          <span className="num">
-            {megabytes(progress.doneBytes)} з {megabytes(progress.totalBytes)} МБ
-          </span>
-        )}
-      </div>
-      <div
-        className={pct == null ? "cells wait" : "cells"}
-        role="progressbar"
-        aria-label={progress?.stage ?? "Підготовка"}
-        aria-valuenow={pct ?? undefined}
-        aria-valuemin={0}
-        aria-valuemax={100}
-      >
-        {Array.from({ length: CELLS }, (_, i) => (
-          <i key={i} className={i < lit ? "on" : ""} />
-        ))}
-      </div>
-      <button type="button" className="link" onClick={onCancel}>
-        Скасувати
-      </button>
-    </div>
   );
 }

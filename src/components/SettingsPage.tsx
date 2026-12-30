@@ -1,16 +1,7 @@
-import type { Phase } from "../App";
-import { api, type Settings, type Startup } from "../api";
+import { useApp } from "../ctx";
+import { api } from "../api";
 import { gigabytes } from "../lib";
-
-interface Props {
-  info: Startup;
-  settings: Settings;
-  change: (patch: Partial<Settings>) => void;
-  versionId: string | null;
-  phase: Phase;
-  onVerify: () => void;
-  onError: (e: unknown) => void;
-}
+import { Loading } from "./ui";
 
 const EXAMPLE = {
   macos: "/Library/Java/JavaVirtualMachines/…/Contents/Home/bin/java",
@@ -18,7 +9,8 @@ const EXAMPLE = {
   linux: "/usr/lib/jvm/…/bin/java",
 };
 
-export function SettingsPage({ info, settings, change, versionId, phase, onVerify, onError }: Props) {
+export function SettingsPage() {
+  const { info, settings, change, inst, phase, act, work } = useApp();
   const max = Math.max(2048, Math.min(32768, Math.floor(info.totalMemoryMb / 512) * 512));
   const tooMuch = settings.memoryMb > info.totalMemoryMb * 0.75;
   return (
@@ -26,6 +18,11 @@ export function SettingsPage({ info, settings, change, versionId, phase, onVerif
       <header className="head">
         <h1>Налаштування</h1>
       </header>
+      {phase === "working" && (
+        <div className="launch">
+          <Loading />
+        </div>
+      )}
       <div className="settings">
         <div className="field">
           <label htmlFor="mem">Пам'ять для гри: {gigabytes(settings.memoryMb)}</label>
@@ -59,11 +56,19 @@ export function SettingsPage({ info, settings, change, versionId, phase, onVerif
           <span className="label">Файли гри</span>
           <code>{info.dataDir}</code>
           <div className="row">
-            <button className="ghost" onClick={() => void api.openGameFolder().catch(onError)}>
-              Відкрити папку гри
+            <button
+              className="ghost"
+              disabled={!inst}
+              onClick={() => inst && void act(() => api.openGameFolder(inst.id))}
+            >
+              Відкрити папку профілю
             </button>
-            <button className="ghost" onClick={onVerify} disabled={!versionId || phase !== "idle"}>
-              Перевірити файли{versionId ? ` ${versionId}` : ""}
+            <button
+              className="ghost"
+              disabled={!inst || phase !== "idle"}
+              onClick={() => inst && void work(() => api.verify(inst.id), `Файли версії ${inst.versionId} цілі.`)}
+            >
+              Перевірити файли{inst ? ` ${inst.versionId}` : ""}
             </button>
           </div>
           <span className="note">Перевірка порівнює хеші файлів і завантажує пошкоджені заново.</span>

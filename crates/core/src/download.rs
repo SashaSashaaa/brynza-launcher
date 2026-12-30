@@ -88,6 +88,44 @@ impl Downloader {
         Ok((status, res.bytes().await.map_err(|_| network(url))?.to_vec()))
     }
 
+    pub async fn post_form(&self, url: &str, form: &[(&str, &str)]) -> Result<(u16, Vec<u8>)> {
+        self.raw(url, self.client.post(url).form(form)).await
+    }
+
+    pub async fn get_auth(&self, url: &str, token: &str) -> Result<(u16, Vec<u8>)> {
+        self.raw(url, self.client.get(url).bearer_auth(token)).await
+    }
+
+    pub async fn post_skin(&self, url: &str, token: &str, png: Vec<u8>, variant: &str) -> Result<(u16, Vec<u8>)> {
+        use reqwest::multipart::{Form, Part};
+        let part = Part::bytes(png)
+            .file_name("skin.png")
+            .mime_str("image/png")
+            .map_err(|e| Error::Other(e.to_string()))?;
+        let form = Form::new().text("variant", variant.to_string()).part("file", part);
+        self.raw(url, self.client.post(url).bearer_auth(token).multipart(form))
+            .await
+    }
+
+    async fn raw(&self, url: &str, req: reqwest::RequestBuilder) -> Result<(u16, Vec<u8>)> {
+        let res = req.send().await.map_err(|_| network(url))?;
+        let status = res.status().as_u16();
+        Ok((status, res.bytes().await.map_err(|_| network(url))?.to_vec()))
+    }
+
+    /// Для файлів за посиланням користувача: не читає більше, ніж дозволено.
+    pub async fn get_limited(&self, url: &str, max: usize) -> Result<Vec<u8>> {
+        let mut res = self.send(url).await?;
+        let mut out = Vec::new();
+        while let Some(c) = res.chunk().await.map_err(|_| network(url))? {
+            out.extend_from_slice(&c);
+            if out.len() > max {
+                return Err(Error::Other("Файл завеликий.".into()));
+            }
+        }
+        Ok(out)
+    }
+
     async fn send(&self, url: &str) -> Result<reqwest::Response> {
         let res = self.client.get(url).send().await.map_err(|_| network(url))?;
         if !res.status().is_success() {

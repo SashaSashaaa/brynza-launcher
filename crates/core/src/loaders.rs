@@ -278,7 +278,7 @@ fn archive(jar: &Path) -> Result<zip::ZipArchive<std::fs::File>> {
     zip::ZipArchive::new(f).map_err(|_| Error::Archive(jar.display().to_string()))
 }
 
-fn read_entry(jar: &Path, name: &str) -> Result<Vec<u8>> {
+pub fn read_entry(jar: &Path, name: &str) -> Result<Vec<u8>> {
     let bad = || Error::Archive(format!("{}: {name}", jar.display()));
     let mut zip = archive(jar)?;
     let mut out = Vec::new();

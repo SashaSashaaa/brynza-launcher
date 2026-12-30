@@ -49,6 +49,7 @@ pub struct JavaInfo {
 }
 
 /// Порядок: шлях із налаштувань → Java від Mojang → відповідна системна Java.
+#[allow(clippy::too_many_arguments)]
 pub async fn ensure(
     paths: &Paths,
     dl: &Downloader,

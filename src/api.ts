@@ -1,85 +1,122 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
-export type Provider = "offline" | "ely";
-
-export interface Profile {
-  uuid: string;
-  name: string;
-}
-
-export interface Settings {
+export type Provider = "offline" | "ely" | "microsoft";
+export type Loader = "fabric" | "quilt" | "forge" | "neoforge";
+export type Kind = "mod" | "resourcepack" | "shader" | "modpack";
+export type Outcome = "done" | "cancelled";
+export type Profile = { uuid: string; name: string };
+export type Settings = {
   provider: Provider;
   nickname: string;
+  instanceId: string | null;
+  skinId: string | null;
   versionId: string | null;
   memoryMb: number;
   javaPath: string | null;
   showSnapshots: boolean;
   showOld: boolean;
   noticeAccepted: boolean;
-}
-
-export interface Startup {
+};
+export type Startup = {
   settings: Settings;
   ely: Profile | null;
+  microsoft: Profile | null;
+  microsoftEnabled: boolean;
   os: "macos" | "windows" | "linux";
   arch: string;
   totalMemoryMb: number;
   dataDir: string;
   launcherVersion: string;
   gameRunning: boolean;
-}
-
-export interface Version {
+};
+export type Version = { id: string; kind: string; releaseTime: string; installed: boolean };
+export type VersionList = { latest: { release: string; snapshot: string }; versions: Version[]; offline: boolean };
+export type Instance = {
   id: string;
-  kind: string;
-  releaseTime: string;
-  installed: boolean;
-}
-
-export interface VersionList {
-  latest: { release: string; snapshot: string };
-  versions: Version[];
-  offline: boolean;
-}
-
-export interface Progress {
-  stage: string;
-  doneFiles: number;
-  totalFiles: number;
-  doneBytes: number;
-  totalBytes: number;
-}
-
-export interface LogLine {
-  level: string;
+  name: string;
+  versionId: string;
+  loader: Loader | null;
+  loaderVersion: string | null;
+  memoryMb: number | null;
+  lastPlayed: number | null;
+};
+export type Progress = { stage: string; doneFiles: number; totalFiles: number; doneBytes: number; totalBytes: number };
+export type LogLine = { level: string; source: string; text: string };
+export type Exit = { code: number | null; stopped: boolean };
+export type Entry = { projectId: string | null; title: string; kind: Kind; file: string; enabled: boolean };
+export type Hit = {
+  projectId: string;
+  title: string;
+  description: string;
+  author: string;
+  downloads: number;
+  iconUrl: string | null;
+};
+export type Backup = { file: string; created: number; size: number };
+export type World = { name: string; modified: number; size: number; exists: boolean; backups: Backup[] };
+export type Advice = { title: string; advice: string };
+export type Skin = {
+  id: string;
+  name: string;
+  tags: string;
+  slim: boolean;
   source: string;
-  text: string;
-}
-
-export interface Exit {
-  code: number | null;
-  stopped: boolean;
-}
-
-export type Outcome = "done" | "cancelled";
+  created: number;
+  image: string;
+};
+export type DeviceCode = { user_code: string; verification_uri: string };
+export type Site = "minecraft" | "ely-register" | "ely-skins" | "microsoft-code" | "releases";
 
 export const api = {
   startup: () => invoke<Startup>("startup"),
   saveSettings: (settings: Settings) => invoke<Settings>("save_settings", { settings }),
   listVersions: () => invoke<VersionList>("list_versions"),
-  play: (versionId: string) => invoke<Outcome>("play", { versionId }),
-  verify: (versionId: string) => invoke<Outcome>("verify", { versionId }),
+  play: (instanceId: string) => invoke<Outcome>("play", { instanceId }),
+  verify: (instanceId: string) => invoke<Outcome>("verify", { instanceId }),
   cancel: () => invoke<void>("cancel"),
   stopGame: () => invoke<void>("stop_game"),
-  openGameFolder: () => invoke<void>("open_game_folder"),
-  openSite: (site: "minecraft" | "ely-register" | "ely-skins") => invoke<void>("open_site", { site }),
+  openGameFolder: (id: string) => invoke<void>("open_game_folder", { id }),
+  openSite: (site: Site) => invoke<void>("open_site", { site }),
   elyLogin: (login: string, password: string, code: string) =>
     invoke<Profile | null>("ely_login", { login, password, code }),
-  elyLogout: () => invoke<void>("ely_logout"),
+  msStart: () => invoke<DeviceCode>("ms_start"),
+  msWait: () => invoke<Profile | null>("ms_wait"),
+  logout: (provider: Provider) => invoke<void>("logout", { provider }),
+  checkUpdate: () => invoke<string | null>("check_update"),
+  instances: () => invoke<Instance[]>("instances"),
+  saveInstance: (instance: Instance) => invoke<Instance>("save_instance", { instance }),
+  copyInstance: (id: string) => invoke<Instance>("copy_instance", { id }),
+  deleteInstance: (id: string) => invoke<void>("delete_instance", { id }),
+  loaderVersions: (loader: Loader, versionId: string) => invoke<string[]>("loader_versions", { loader, versionId }),
+  content: (id: string) => invoke<Entry[]>("content_list", { id }),
+  search: (id: string | null, kind: Kind, query: string, offset: number) =>
+    invoke<{ total: number; hits: Hit[] }>("content_search", { id, kind, query, offset }),
+  install: (id: string, project: string, kind: Kind) => invoke<Outcome>("content_install", { id, project, kind }),
+  updates: (id: string) => invoke<string[]>("content_updates", { id }),
+  updateAll: (id: string) => invoke<Outcome>("content_update_all", { id }),
+  toggle: (id: string, e: Entry) =>
+    invoke<void>("content_toggle", { id, kind: e.kind, file: e.file, enabled: !e.enabled }),
+  removeContent: (id: string, e: Entry) => invoke<void>("content_remove", { id, kind: e.kind, file: e.file }),
+  addFiles: (id: string) => invoke<void>("content_add", { id }),
+  importPack: (project: string | null) => invoke<Instance | null>("pack_import", { project }),
+  exportPack: (id: string) => invoke<boolean>("pack_export", { id }),
+  worlds: (id: string) => invoke<World[]>("world_list", { id }),
+  backup: (id: string, world: string) => invoke<void>("world_backup", { id, world }),
+  restore: (id: string, world: string, file: string) => invoke<void>("world_restore", { id, world, file }),
+  forgetBackup: (id: string, world: string, file: string) => invoke<void>("world_forget", { id, world, file }),
+  diagnose: (id: string, tail: string) => invoke<Advice[]>("diagnose", { id, tail }),
+  skins: () => invoke<Skin[]>("skin_list"),
+  saveSkin: (s: { id: string | null; name: string; tags: string; slim: boolean; png: string }) =>
+    invoke<string>("skin_save", s),
+  importSkins: (folder: boolean) => invoke<number>("skin_import", { folder }),
+  importSkinUrl: (url: string) => invoke<void>("skin_import_url", { url }),
+  deleteSkin: (id: string) => invoke<void>("skin_delete", { id }),
+  exportSkin: (id: string, name: string) => invoke<boolean>("skin_export", { id, name }),
+  skinTemplate: (slim: boolean) => invoke<string>("skin_template", { slim }),
+  applySkin: (id: string, instance: string) => invoke<string>("skin_apply", { id, instance }),
 };
 
-/** Підписка на подію; повертає функцію відписки для useEffect. */
 export function on<T>(event: string, handler: (payload: T) => void): () => void {
   const off = listen<T>(event, (e) => handler(e.payload));
   return () => void off.then((f) => f());

@@ -20,7 +20,7 @@ pub fn build_args(
     game_dir: &Path,
     libraries: &Path,
     memory_mb: u32,
-    injector: Option<&Path>,
+    injector: Option<&crate::injector::Agent>,
 ) -> Vec<String> {
     let d = &inst.detail;
     let s = |p: &Path| p.to_string_lossy().into_owned();
@@ -52,8 +52,8 @@ pub fn build_args(
     let fill = |a: String| substitute(&a, &vars);
 
     let mut out = vec![format!("-Xms{}M", memory_mb.min(512)), format!("-Xmx{memory_mb}M")];
-    if let Some(jar) = injector {
-        out.push(format!("-javaagent:{}=ely.by", s(jar)));
+    if let Some(agent) = injector {
+        out.extend(agent.args());
     }
     match &d.arguments {
         Some(args) if !args.jvm.is_empty() => {

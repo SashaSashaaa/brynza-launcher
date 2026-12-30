@@ -9,7 +9,36 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const RELEASE_URL: &str = "https://api.github.com/repos/yushijinhun/authlib-injector/releases/latest";
+/// Адреса, яку ely.by повідомляє в заголовку X-Authlib-Injector-API-Location.
+pub const ELY_API: &str = "https://account.ely.by/api/authlib-injector";
 const CHECK_EVERY: u64 = 24 * 60 * 60;
+
+/// Агент із наперед отриманими даними сервера: інакше гра впала б,
+/// якби ely.by не відповів саме в мить запуску.
+pub struct Agent {
+    pub jar: PathBuf,
+    pub metadata: Vec<u8>,
+}
+
+impl Agent {
+    pub async fn prepare(paths: &Paths, dl: &Downloader) -> Result<Agent> {
+        let metadata = dl.get_bytes(ELY_API).await?;
+        parse::<serde_json::Value>("дані ely.by", &metadata)?;
+        Ok(Agent {
+            jar: ensure(paths, dl, RELEASE_URL).await?,
+            metadata,
+        })
+    }
+
+    pub fn args(&self) -> [String; 2] {
+        use base64::Engine;
+        let meta = base64::engine::general_purpose::STANDARD.encode(&self.metadata);
+        [
+            format!("-javaagent:{}={ELY_API}", self.jar.display()),
+            format!("-Dauthlibinjector.yggdrasil.prefetched={meta}"),
+        ]
+    }
+}
 
 #[derive(Deserialize)]
 struct Release {

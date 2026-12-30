@@ -378,9 +378,12 @@ async fn ely_adds_agent_and_hides_token() {
     let inst = w.install("1.7.10", Check::Quick).await.unwrap();
     let mut session = offline_session("Taras_1").unwrap();
     session.access_token = "very-secret-token".into();
-    let jar = w.dir.path().join("inj.jar");
-    let args = build_args(&inst, &session, w.dir.path(), w.dir.path(), 2048, Some(&jar));
-    let agent = format!("-javaagent:{}=ely.by", jar.display());
+    let agent = brynza_core::injector::Agent {
+        jar: w.dir.path().join("inj.jar"),
+        metadata: b"{}".to_vec(),
+    };
+    let args = build_args(&inst, &session, w.dir.path(), w.dir.path(), 2048, Some(&agent));
+    let agent = agent.args()[0].clone();
     let main = args.iter().position(|a| a.ends_with(".Main")).unwrap();
     assert!(args.iter().position(|a| *a == agent).unwrap() < main);
 

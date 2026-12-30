@@ -1,0 +1,734 @@
+use crate::download::{sha1_file, Check, Downloader, FileTask, OnProgress};
+use crate::instances::{new_id, Instance};
+use crate::loaders::{self, Loader};
+use crate::paths::{safe_join, single_name, Paths};
+use crate::settings::Store;
+use crate::versions::parse;
+use crate::{Error, Result};
+use rusqlite::params;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet, VecDeque};
+use std::io::{Read, Write};
+use std::path::Path;
+
+pub const API: &str = "https://api.modrinth.com/v2";
+pub const CUSTOM_SKIN_LOADER: &str = "customskinloader";
+const HOSTS: [&str; 4] = [
+    "cdn.modrinth.com",
+    "github.com",
+    "raw.githubusercontent.com",
+    "gitlab.com",
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    Mod,
+    Resourcepack,
+    Shader,
+    Modpack,
+}
+
+impl Kind {
+    pub fn id(self) -> &'static str {
+        match self {
+            Kind::Mod => "mod",
+            Kind::Resourcepack => "resourcepack",
+            Kind::Shader => "shader",
+            Kind::Modpack => "modpack",
+        }
+    }
+    pub fn dir(self) -> &'static str {
+        match self {
+            Kind::Resourcepack => "resourcepacks",
+            Kind::Shader => "shaderpacks",
+            _ => "mods",
+        }
+    }
+    fn parse(s: &str) -> Kind {
+        [Kind::Resourcepack, Kind::Shader, Kind::Modpack]
+            .into_iter()
+            .find(|k| k.id() == s)
+            .unwrap_or(Kind::Mod)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all(serialize = "camelCase"))]
+pub struct Hit {
+    pub project_id: String,
+    pub title: String,
+    pub description: String,
+    pub author: String,
+    pub downloads: u64,
+    pub icon_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Found {
+    #[serde(rename(deserialize = "total_hits"))]
+    pub total: u64,
+    pub hits: Vec<Hit>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct Version {
+    id: String,
+    project_id: String,
+    #[serde(default)]
+    version_type: String,
+    files: Vec<VersionFile>,
+    #[serde(default)]
+    dependencies: Vec<Dependency>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct VersionFile {
+    url: String,
+    filename: String,
+    #[serde(default)]
+    primary: bool,
+    size: u64,
+    hashes: HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct Dependency {
+    version_id: Option<String>,
+    project_id: Option<String>,
+    dependency_type: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Item {
+    pub project_id: String,
+    pub version_id: String,
+    pub title: String,
+    pub kind: Kind,
+    pub file: String,
+    pub sha1: String,
+    pub url: String,
+    pub size: u64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    pub project_id: Option<String>,
+    pub title: String,
+    pub kind: Kind,
+    pub file: String,
+    pub enabled: bool,
+    #[serde(skip)]
+    pub sha1: String,
+}
+
+impl Version {
+    fn file(&self) -> Option<&VersionFile> {
+        self.files.iter().find(|f| f.primary).or(self.files.first())
+    }
+}
+
+fn enc(v: &Value) -> String {
+    v.to_string()
+        .bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+fn loader_ids(l: Option<Loader>) -> Vec<&'static str> {
+    match l {
+        Some(Loader::Quilt) => vec!["quilt", "fabric"],
+        Some(l) => vec![l.id()],
+        None => vec![],
+    }
+}
+
+pub async fn search(dl: &Downloader, kind: Kind, query: &str, inst: Option<&Instance>, offset: u32) -> Result<Found> {
+    let mut facets = vec![vec![format!("project_type:{}", kind.id())]];
+    if let Some(i) = inst.filter(|_| kind != Kind::Modpack) {
+        facets.push(vec![format!("versions:{}", i.version_id)]);
+        if kind == Kind::Mod {
+            facets.push(loader_ids(i.loader).iter().map(|l| format!("categories:{l}")).collect());
+        }
+    }
+    let q = enc(&json!(query))
+        .trim_start_matches("%22")
+        .trim_end_matches("%22")
+        .to_string();
+    let url = format!(
+        "{API}/search?limit=20&offset={offset}&query={q}&facets={}",
+        enc(&json!(facets))
+    );
+    parse("відповідь Modrinth", &dl.get_bytes(&url).await?)
+}
+
+async fn best(dl: &Downloader, project: &str, kind: Kind, inst: &Instance) -> Result<Option<Version>> {
+    let mut url = format!(
+        "{API}/project/{project}/version?game_versions={}",
+        enc(&json!([inst.version_id]))
+    );
+    if kind == Kind::Mod {
+        url += &format!("&loaders={}", enc(&json!(loader_ids(inst.loader))));
+    }
+    let list: Vec<Version> = parse("версії мода", &dl.get_bytes(&url).await?)?;
+    Ok(list
+        .iter()
+        .find(|v| v.version_type == "release")
+        .or(list.first())
+        .cloned())
+}
+
+/// Мод разом з усіма обов'язковими залежностями, яких ще немає в профілі.
+pub async fn plan(
+    dl: &Downloader,
+    inst: &Instance,
+    have: &HashSet<String>,
+    project: &str,
+    kind: Kind,
+) -> Result<Vec<Item>> {
+    if kind == Kind::Mod && inst.loader.is_none() {
+        return Err(Error::Other(
+            "Для модів профілю потрібен Fabric, Quilt, Forge або NeoForge.".into(),
+        ));
+    }
+    let mut seen = HashSet::new();
+    let mut queue = VecDeque::from([(project.to_string(), None::<String>, kind)]);
+    let mut out: Vec<Item> = Vec::new();
+    while let Some((id, version, kind)) = queue.pop_front() {
+        if !seen.insert(id.clone()) || (id != project && have.contains(&id)) {
+            continue;
+        }
+        let pinned = match &version {
+            Some(v) => Some(parse::<Version>(
+                "версію мода",
+                &dl.get_bytes(&format!("{API}/version/{v}")).await?,
+            )?),
+            None => None,
+        };
+        let v = match pinned {
+            Some(v) => v,
+            None => best(dl, &id, kind, inst).await?.ok_or_else(|| {
+                Error::Other(format!(
+                    "Немає збірки «{id}» для {} {}.",
+                    inst.loader.map_or("", |l| l.id()),
+                    inst.version_id
+                ))
+            })?,
+        };
+        seen.insert(v.project_id.clone());
+        let f = v.file().ok_or_else(|| Error::Other("У версії немає файлу.".into()))?;
+        single_name(&f.filename)?;
+        let sha1 = f.hashes.get("sha1").cloned().ok_or(Error::Checksum {
+            file: f.filename.clone(),
+        })?;
+        for d in &v.dependencies {
+            if d.dependency_type != "required" {
+                continue;
+            }
+            match (&d.project_id, &d.version_id) {
+                (Some(p), ver) => queue.push_back((p.clone(), ver.clone(), Kind::Mod)),
+                (None, Some(ver)) => queue.push_back((ver.clone(), Some(ver.clone()), Kind::Mod)),
+                _ => {}
+            }
+        }
+        if out.iter().any(|i| i.project_id == v.project_id) {
+            continue;
+        }
+        out.push(Item {
+            project_id: v.project_id.clone(),
+            version_id: v.id.clone(),
+            title: f.filename.clone(),
+            kind,
+            file: f.filename.clone(),
+            sha1,
+            url: f.url.clone(),
+            size: f.size,
+        });
+    }
+    titles(dl, &mut out).await?;
+    Ok(out)
+}
+
+async fn titles(dl: &Downloader, items: &mut [Item]) -> Result<()> {
+    for chunk in items.chunks_mut(100) {
+        let ids: Vec<_> = chunk
+            .iter()
+            .map(|i| i.project_id.as_str())
+            .filter(|i| !i.is_empty())
+            .collect();
+        if ids.is_empty() {
+            continue;
+        }
+        let list: Vec<Value> = parse(
+            "назви модів",
+            &dl.get_bytes(&format!("{API}/projects?ids={}", enc(&json!(ids))))
+                .await?,
+        )?;
+        for i in chunk.iter_mut() {
+            if let Some(p) = list.iter().find(|p| p["id"] == i.project_id.as_str()) {
+                i.title = p["title"].as_str().unwrap_or(&i.title).into();
+                i.kind = Kind::parse(p["project_type"].as_str().unwrap_or("mod"));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub async fn fetch(dl: &Downloader, game_dir: &Path, items: &[Item], progress: &OnProgress) -> Result<()> {
+    let tasks = items
+        .iter()
+        .map(|i| {
+            Ok(FileTask {
+                url: i.url.clone(),
+                path: safe_join(&game_dir.join(i.kind.dir()), &i.file)?,
+                sha1: i.sha1.clone(),
+                size: i.size,
+                executable: false,
+            })
+        })
+        .collect::<Result<_>>()?;
+    dl.ensure("Моди", tasks, Check::Full, progress).await
+}
+
+pub async fn updates(dl: &Downloader, inst: &Instance, entries: &[Entry]) -> Result<Vec<Item>> {
+    let hashes: Vec<_> = entries
+        .iter()
+        .filter(|e| e.project_id.is_some() && e.enabled)
+        .map(|e| &e.sha1)
+        .collect();
+    if hashes.is_empty() {
+        return Ok(vec![]);
+    }
+    let mut loaders = loader_ids(inst.loader);
+    loaders.extend(["minecraft", "iris", "optifine"]);
+    let body = json!({"hashes": hashes, "algorithm": "sha1", "loaders": loaders, "game_versions": [inst.version_id]});
+    let (status, bytes) = dl.post_json(&format!("{API}/version_files/update"), &body).await?;
+    if status != 200 {
+        return Err(Error::Http {
+            host: "api.modrinth.com".into(),
+            status,
+        });
+    }
+    let map: HashMap<String, Version> = parse("оновлення модів", &bytes)?;
+    Ok(entries
+        .iter()
+        .filter_map(|e| {
+            let (v, f) = map.get(&e.sha1).and_then(|v| Some((v, v.file()?)))?;
+            let sha1 = f.hashes.get("sha1")?;
+            (*sha1 != e.sha1 && single_name(&f.filename).is_ok()).then(|| Item {
+                project_id: v.project_id.clone(),
+                version_id: v.id.clone(),
+                title: e.title.clone(),
+                kind: e.kind,
+                file: f.filename.clone(),
+                sha1: sha1.clone(),
+                url: f.url.clone(),
+                size: f.size,
+            })
+        })
+        .collect())
+}
+
+impl Store {
+    pub fn put_content(&self, game_dir: &Path, instance: &str, items: &[Item]) -> Result<()> {
+        for i in items.iter().filter(|i| !i.project_id.is_empty()) {
+            let old: Vec<String> = self
+                .db
+                .prepare("SELECT file FROM content WHERE instance_id = ?1 AND project_id = ?2")?
+                .query_map([instance, &i.project_id], |r| r.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+            for f in old.iter().filter(|f| **f != i.file) {
+                let _ = std::fs::remove_file(game_dir.join(i.kind.dir()).join(f));
+            }
+            self.db.execute(
+                "INSERT OR REPLACE INTO content (instance_id, project_id, version_id, title, kind, file, sha1)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    instance,
+                    i.project_id,
+                    i.version_id,
+                    i.title,
+                    i.kind.id(),
+                    i.file,
+                    i.sha1
+                ],
+            )?;
+        }
+        Ok(())
+    }
+
+    /// Те, що справді лежить у папках профілю, з назвами з бази.
+    pub fn content(&self, game_dir: &Path, instance: &str) -> Result<Vec<Entry>> {
+        let known: HashMap<String, (String, String, String)> = self
+            .db
+            .prepare("SELECT file, project_id, title, sha1 FROM content WHERE instance_id = ?1")?
+            .query_map([instance], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut out = Vec::new();
+        for kind in [Kind::Mod, Kind::Resourcepack, Kind::Shader] {
+            let Ok(dir) = std::fs::read_dir(game_dir.join(kind.dir())) else {
+                continue;
+            };
+            for e in dir.flatten() {
+                let name = e.file_name().to_string_lossy().into_owned();
+                let file = name.strip_suffix(".disabled").unwrap_or(&name).to_string();
+                if !(file.ends_with(".jar") || file.ends_with(".zip")) {
+                    continue;
+                }
+                let info = known.get(&file).cloned();
+                out.push(Entry {
+                    enabled: file == name,
+                    project_id: info.as_ref().map(|i| i.0.clone()),
+                    title: info.as_ref().map_or_else(|| file.clone(), |i| i.1.clone()),
+                    sha1: info.map(|i| i.2).unwrap_or_default(),
+                    kind,
+                    file,
+                });
+            }
+        }
+        out.sort_by_key(|e| (e.kind.id(), e.title.to_lowercase()));
+        Ok(out)
+    }
+
+    pub fn remove_content(&self, game_dir: &Path, instance: &str, kind: Kind, file: &str) -> Result<()> {
+        single_name(file)?;
+        for name in [file.to_string(), format!("{file}.disabled")] {
+            let p = game_dir.join(kind.dir()).join(name);
+            if p.is_file() {
+                std::fs::remove_file(&p).map_err(Error::io(&p))?;
+            }
+        }
+        self.db.execute(
+            "DELETE FROM content WHERE instance_id = ?1 AND file = ?2",
+            [instance, file],
+        )?;
+        Ok(())
+    }
+}
+
+pub fn toggle(game_dir: &Path, kind: Kind, file: &str, enabled: bool) -> Result<()> {
+    single_name(file)?;
+    let dir = game_dir.join(kind.dir());
+    let (on, off) = (dir.join(file), dir.join(format!("{file}.disabled")));
+    let (from, to) = if enabled { (off, on) } else { (on, off) };
+    std::fs::rename(&from, &to).map_err(Error::io(&from))
+}
+
+pub fn add_file(game_dir: &Path, path: &Path) -> Result<()> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    single_name(&name)?;
+    let kind = if name.ends_with(".jar") {
+        Kind::Mod
+    } else if name.ends_with(".zip") {
+        let f = std::fs::File::open(path).map_err(Error::io(path))?;
+        let mut z = zip::ZipArchive::new(f).map_err(|_| Error::Archive(name.clone()))?;
+        let shader = (0..z.len()).any(|i| z.by_index(i).is_ok_and(|e| e.name().starts_with("shaders/")));
+        if shader {
+            Kind::Shader
+        } else {
+            Kind::Resourcepack
+        }
+    } else {
+        return Err(Error::Other("Підтримуються лише файли .jar і .zip.".into()));
+    };
+    let to = game_dir.join(kind.dir());
+    std::fs::create_dir_all(&to).map_err(Error::io(&to))?;
+    std::fs::copy(path, to.join(&name)).map_err(Error::io(path))?;
+    Ok(())
+}
+
+// ---------- Модпаки .mrpack ----------
+
+#[derive(Deserialize)]
+struct Pack {
+    name: String,
+    files: Vec<PackFile>,
+    dependencies: HashMap<String, String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PackFile {
+    path: String,
+    hashes: HashMap<String, String>,
+    #[serde(default)]
+    env: HashMap<String, String>,
+    downloads: Vec<String>,
+    file_size: u64,
+}
+
+pub async fn modpack_file(dl: &Downloader, project: &str) -> Result<Vec<u8>> {
+    let list: Vec<Version> = parse(
+        "версії модпаку",
+        &dl.get_bytes(&format!("{API}/project/{project}/version")).await?,
+    )?;
+    let v = list.iter().find(|v| v.version_type == "release").or(list.first());
+    let f = v
+        .and_then(|v| v.file())
+        .ok_or_else(|| Error::Other("У модпаку немає файлів.".into()))?;
+    let bytes = dl.get_bytes(&f.url).await?;
+    if Some(&crate::download::sha1_bytes(&bytes)) != f.hashes.get("sha1") {
+        return Err(Error::Checksum {
+            file: f.filename.clone(),
+        });
+    }
+    Ok(bytes)
+}
+
+pub async fn import_pack(
+    paths: &Paths,
+    dl: &Downloader,
+    bytes: Vec<u8>,
+    progress: &OnProgress,
+) -> Result<(Instance, Vec<Item>)> {
+    let bad = |_| Error::Archive("модпак".into());
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(bad)?;
+    let mut raw = Vec::new();
+    zip.by_name("modrinth.index.json")
+        .map_err(|_| Error::Other("Це не модпак Modrinth (.mrpack).".into()))?
+        .read_to_end(&mut raw)
+        .map_err(|_| Error::Archive("модпак".into()))?;
+    let pack: Pack = parse("опис модпаку", &raw)?;
+    let mc = pack
+        .dependencies
+        .get("minecraft")
+        .cloned()
+        .ok_or_else(|| Error::Other("У модпаку не вказано версію гри.".into()))?;
+    let mut loader = None;
+    for (key, l) in [
+        ("fabric-loader", Loader::Fabric),
+        ("quilt-loader", Loader::Quilt),
+        ("neoforge", Loader::Neoforge),
+        ("forge", Loader::Forge),
+    ] {
+        if let Some(v) = pack.dependencies.get(key) {
+            let mut v = v.clone();
+            if l == Loader::Forge {
+                let prefix = format!("{mc}-{v}");
+                v = loaders::versions(dl, l, &mc)
+                    .await?
+                    .into_iter()
+                    .find(|x| *x == prefix || x.starts_with(&format!("{prefix}-")))
+                    .unwrap_or(prefix);
+            }
+            loader = Some((l, v));
+            break;
+        }
+    }
+    let inst = Instance {
+        id: new_id(),
+        name: pack.name.clone(),
+        version_id: mc,
+        loader: loader.as_ref().map(|l| l.0),
+        loader_version: loader.map(|l| l.1),
+        memory_mb: None,
+        last_played: None,
+    };
+    let dir = paths.instance(&inst.id)?;
+    let build = async {
+        let (mut tasks, mut items) = (Vec::new(), Vec::new());
+        for f in pack
+            .files
+            .iter()
+            .filter(|f| f.env.get("client").is_none_or(|c| c != "unsupported"))
+        {
+            let url = f
+                .downloads
+                .iter()
+                .find(|u| HOSTS.iter().any(|h| u.starts_with(&format!("https://{h}/"))))
+                .ok_or_else(|| Error::Other(format!("Заборонене джерело файлу {}.", f.path)))?;
+            let sha1 = f
+                .hashes
+                .get("sha1")
+                .cloned()
+                .ok_or(Error::Checksum { file: f.path.clone() })?;
+            tasks.push(FileTask {
+                url: url.clone(),
+                path: safe_join(&dir, &f.path)?,
+                sha1: sha1.clone(),
+                size: f.file_size,
+                executable: false,
+            });
+            let ids: Vec<&str> = url.split("/data/").nth(1).unwrap_or("").split('/').collect();
+            let kind = [Kind::Mod, Kind::Resourcepack, Kind::Shader]
+                .into_iter()
+                .find(|k| f.path.starts_with(&format!("{}/", k.dir())));
+            if let (Some(kind), [project, "versions", version, ..]) = (kind, ids.as_slice()) {
+                let file = f.path.rsplit('/').next().unwrap_or("").to_string();
+                items.push(Item {
+                    project_id: project.to_string(),
+                    version_id: version.to_string(),
+                    title: file.clone(),
+                    kind,
+                    file,
+                    sha1,
+                    url: url.clone(),
+                    size: f.file_size,
+                });
+            }
+        }
+        dl.ensure("Модпак", tasks, Check::Full, progress).await?;
+        for prefix in ["overrides/", "client-overrides/"] {
+            for i in 0..zip.len() {
+                let mut e = zip.by_index(i).map_err(|_| Error::Archive("модпак".into()))?;
+                let name = e.name().to_string();
+                let Some(rel) = name.strip_prefix(prefix).filter(|r| !r.is_empty() && !e.is_dir()) else {
+                    continue;
+                };
+                let mut data = Vec::new();
+                e.read_to_end(&mut data).map_err(|_| Error::Archive("модпак".into()))?;
+                crate::download::write_atomic(&safe_join(&dir, rel)?, &data)?;
+            }
+        }
+        let kinds: Vec<Kind> = items.iter().map(|i| i.kind).collect();
+        titles(dl, &mut items).await?;
+        items.iter_mut().zip(kinds).for_each(|(i, k)| i.kind = k);
+        Ok(items)
+    };
+    match build.await {
+        Ok(items) => Ok((inst, items)),
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&dir);
+            Err(e)
+        }
+    }
+}
+
+const EXPORT: [&str; 7] = [
+    "mods",
+    "config",
+    "defaultconfigs",
+    "kubejs",
+    "resourcepacks",
+    "shaderpacks",
+    "options.txt",
+];
+
+/// Моди з Modrinth ідуть посиланнями, решта — файлами. Світи не потрапляють.
+pub async fn export_pack(
+    dl: &Downloader,
+    inst: &Instance,
+    game_dir: &Path,
+    entries: &[Entry],
+    to: &Path,
+) -> Result<()> {
+    let hashes: Vec<_> = entries
+        .iter()
+        .filter(|e| e.enabled && e.project_id.is_some())
+        .map(|e| &e.sha1)
+        .collect();
+    let mut known: HashMap<String, Version> = HashMap::new();
+    if !hashes.is_empty() {
+        let (status, bytes) = dl
+            .post_json(
+                &format!("{API}/version_files"),
+                &json!({"hashes": hashes, "algorithm": "sha1"}),
+            )
+            .await?;
+        if status != 200 {
+            return Err(Error::Http {
+                host: "api.modrinth.com".into(),
+                status,
+            });
+        }
+        known = parse("файли модів", &bytes)?;
+    }
+    let (mut files, mut linked) = (Vec::new(), HashSet::new());
+    for e in entries.iter().filter(|e| e.enabled) {
+        let Some(f) = known
+            .get(&e.sha1)
+            .and_then(|v| v.files.iter().find(|f| f.hashes.get("sha1") == Some(&e.sha1)))
+        else {
+            continue;
+        };
+        let path = format!("{}/{}", e.kind.dir(), e.file);
+        if !sha1_file(&game_dir.join(&path)).is_ok_and(|h| h == e.sha1) {
+            continue;
+        }
+        files.push(json!({"path": path, "hashes": f.hashes, "downloads": [f.url], "fileSize": f.size}));
+        linked.insert(path);
+    }
+    let mut deps = json!({"minecraft": inst.version_id});
+    if let (Some(l), Some(v)) = (inst.loader, &inst.loader_version) {
+        let key = match l {
+            Loader::Fabric => "fabric-loader",
+            Loader::Quilt => "quilt-loader",
+            l => l.id(),
+        };
+        let v = v.strip_prefix(&format!("{}-", inst.version_id)).unwrap_or(v);
+        deps[key] = v.trim_end_matches(&format!("-{}", inst.version_id)).into();
+    }
+    let index = json!({"formatVersion": 1, "game": "minecraft", "versionId": "1.0.0", "name": inst.name, "files": files, "dependencies": deps});
+    write_zip(to, |zip, opt| {
+        let io = Error::io(to);
+        zip.start_file("modrinth.index.json", opt)
+            .map_err(|e| Error::Other(e.to_string()))?;
+        zip.write_all(index.to_string().as_bytes()).map_err(io)?;
+        for name in EXPORT {
+            add_tree(zip, opt, &game_dir.join(name), name, "overrides/", &linked)?;
+        }
+        Ok(())
+    })
+}
+
+pub(crate) type Zip = zip::ZipWriter<std::io::BufWriter<std::fs::File>>;
+
+pub(crate) fn write_zip(
+    to: &Path,
+    fill: impl FnOnce(&mut Zip, zip::write::SimpleFileOptions) -> Result<()>,
+) -> Result<()> {
+    if let Some(d) = to.parent() {
+        std::fs::create_dir_all(d).map_err(Error::io(d))?;
+    }
+    let part = to.with_extension("part");
+    let f = std::fs::File::create(&part).map_err(Error::io(&part))?;
+    let mut zip = zip::ZipWriter::new(std::io::BufWriter::new(f));
+    let opt = zip::write::SimpleFileOptions::default().large_file(true);
+    let done = fill(&mut zip, opt).and_then(|_| zip.finish().map_err(|e| Error::Other(e.to_string())));
+    match done.and_then(|mut w| w.flush().map_err(Error::io(&part))) {
+        Ok(()) => std::fs::rename(&part, to).map_err(Error::io(to)),
+        Err(e) => {
+            let _ = std::fs::remove_file(&part);
+            Err(e)
+        }
+    }
+}
+
+pub(crate) fn add_tree(
+    zip: &mut Zip,
+    opt: zip::write::SimpleFileOptions,
+    path: &Path,
+    name: &str,
+    prefix: &str,
+    skip: &HashSet<String>,
+) -> Result<()> {
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return Ok(());
+    };
+    if meta.is_dir() {
+        for e in std::fs::read_dir(path).map_err(Error::io(path))?.flatten() {
+            add_tree(
+                zip,
+                opt,
+                &e.path(),
+                &format!("{name}/{}", e.file_name().to_string_lossy()),
+                prefix,
+                skip,
+            )?;
+        }
+    } else if meta.is_file() && !skip.contains(name) {
+        let mut f = std::fs::File::open(path).map_err(Error::io(path))?;
+        zip.start_file(format!("{prefix}{name}"), opt)
+            .map_err(|e| Error::Other(e.to_string()))?;
+        std::io::copy(&mut f, zip).map_err(Error::io(path))?;
+    }
+    Ok(())
+}

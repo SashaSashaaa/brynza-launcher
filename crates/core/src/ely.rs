@@ -51,7 +51,7 @@ pub struct Ely<'a> {
 
 /// Результат підготовки входу перед запуском гри.
 pub enum Ready {
-    Online(Session, Profile, Tokens),
+    Online(Session, Profile),
     /// Сервіс недоступний: гра піде офлайн під тим самим ніком і UUID.
     Unreachable(Session),
 }
@@ -94,17 +94,17 @@ impl<'a> Ely<'a> {
     }
 
     /// Перевіряє токен і за потреби оновлює його.
-    pub async fn prepare(&self, profile: &Profile, tokens: &Tokens) -> Result<Ready> {
+    pub async fn prepare(&self, profile: &Profile, tokens: &Tokens) -> Result<(Ready, Option<Tokens>)> {
         let pair = json!({"accessToken": tokens.access_token, "clientToken": tokens.client_token});
         let (profile, tokens) = match self.call("validate", &pair).await {
             Ok(_) => (profile.clone(), tokens.clone()),
-            Err(e) if e.is_connectivity() => return Ok(Ready::Unreachable(offline(profile))),
+            Err(e) if e.is_connectivity() => return Ok((Ready::Unreachable(offline(profile)), None)),
             Err(_) => match self.call("refresh", &pair).await {
                 Ok(bytes) => {
                     let (fresh, tokens) = read_auth(&bytes)?;
                     (fresh.unwrap_or_else(|| profile.clone()), tokens)
                 }
-                Err(e) if e.is_connectivity() => return Ok(Ready::Unreachable(offline(profile))),
+                Err(e) if e.is_connectivity() => return Ok((Ready::Unreachable(offline(profile)), None)),
                 Err(_) => return Err(Error::SessionExpired),
             },
         };
@@ -114,7 +114,7 @@ impl<'a> Ely<'a> {
             access_token: tokens.access_token.clone(),
             user_type: "mojang",
         };
-        Ok(Ready::Online(session, profile, tokens))
+        Ok((Ready::Online(session, profile), Some(tokens)))
     }
 
     pub async fn logout(&self, tokens: &Tokens) -> Result<()> {
@@ -178,7 +178,7 @@ fn read_auth(bytes: &[u8]) -> Result<(Option<Profile>, Tokens)> {
     Ok((profile, tokens))
 }
 
-fn dashed(id: &str) -> Result<String> {
+pub(crate) fn dashed(id: &str) -> Result<String> {
     let h: String = id.chars().filter(|c| *c != '-').collect();
     if h.len() != 32 || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(Error::Auth("ely.by повернув некоректний UUID.".into()));

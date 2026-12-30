@@ -45,7 +45,23 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         ready.java.display()
     );
     let session = auth::offline_session("Brynza_Test")?;
-    let argv = launch::build_args(&ready, &session, &game_dir, &inst.paths.libraries(), 2048, None);
+    let agent = match std::env::var_os("INJECTOR") {
+        Some(jar) => Some(brynza_core::injector::Agent {
+            jar: jar.into(),
+            metadata: inst.downloader.get_bytes(brynza_core::injector::ELY_API).await?,
+        }),
+        None => None,
+    };
+    let mut argv = launch::build_args(
+        &ready,
+        &session,
+        &game_dir,
+        &inst.paths.libraries(),
+        2048,
+        agent.as_ref(),
+    );
+    let extra = std::env::var("EXTRA_JVM").unwrap_or_default();
+    argv.splice(0..0, extra.split_whitespace().map(String::from));
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let mut game = launch::spawn(
         &ready.java,

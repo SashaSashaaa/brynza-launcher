@@ -1,3 +1,4 @@
+mod library;
 mod secrets;
 
 use brynza_core::{
@@ -8,9 +9,11 @@ use brynza_core::{
     install::Installer,
     launch::{self, GameEvent, GameHandle, OnGameEvent},
     logs::LogLine,
+    microsoft::{self, DeviceCode, Microsoft},
     paths::Paths,
     platform::{Arch, Os},
     settings::{Provider, Settings, Store},
+    skins,
     versions::Latest,
     Error,
 };
@@ -29,9 +32,17 @@ struct App {
     task: Mutex<Option<oneshot::Sender<()>>>,
     running: Arc<AtomicBool>,
     game: Mutex<Option<GameHandle>>,
+    device: Mutex<Option<DeviceCode>>,
 }
 
 type CmdResult<T> = Result<T, String>;
+
+fn idle(app: &App) -> CmdResult<()> {
+    if app.running.load(SeqCst) {
+        return Err("Спершу закрий гру.".into());
+    }
+    Ok(())
+}
 
 fn text(e: Error) -> String {
     e.to_string()
@@ -42,6 +53,8 @@ fn text(e: Error) -> String {
 struct Startup {
     settings: Settings,
     ely: Option<Profile>,
+    microsoft: Option<Profile>,
+    microsoft_enabled: bool,
     os: Os,
     arch: Arch,
     total_memory_mb: u64,
@@ -84,9 +97,12 @@ enum Outcome {
 fn startup(app: State<'_, App>) -> CmdResult<Startup> {
     let mut sys = sysinfo::System::new();
     sys.refresh_memory();
+    let store = app.store.lock().unwrap();
     Ok(Startup {
-        ely: app.store.lock().unwrap().ely_profile().map_err(text)?,
-        settings: app.store.lock().unwrap().load().map_err(text)?,
+        ely: store.profile(Provider::Ely).map_err(text)?,
+        microsoft: store.profile(Provider::Microsoft).map_err(text)?,
+        microsoft_enabled: microsoft::CLIENT_ID.is_some_and(|c| !c.is_empty()),
+        settings: store.load().map_err(text)?,
         os: app.installer.target.os,
         arch: app.installer.target.arch,
         total_memory_mb: sys.total_memory() / 1024 / 1024,
@@ -155,24 +171,72 @@ fn note(handle: &AppHandle, level: &str, text: String) {
     let _ = handle.emit("game-log", line);
 }
 
-/// `true` — ely.by відповів і гру можна запускати з його авторизацією.
-async fn ely_session(app: &App) -> Result<(auth::Session, bool), Error> {
-    let profile = app.store.lock().unwrap().ely_profile()?;
-    let profile = profile.ok_or_else(|| Error::Auth("Спершу увійди в ely.by.".into()))?;
-    let key = format!("ely:{}", profile.uuid);
-    let tokens: Tokens = secrets::get(&key)?.ok_or(Error::SessionExpired)?;
-    match Ely::new(&app.installer.downloader).prepare(&profile, &tokens).await? {
+/// `true` — сервіс входу відповів; інакше гра піде офлайн під тим самим ніком.
+async fn account_session(app: &App, provider: Provider) -> Result<(auth::Session, bool), Error> {
+    let profile = app.store.lock().unwrap().profile(provider)?;
+    let profile = profile.ok_or_else(|| Error::Auth("Спершу увійди в акаунт.".into()))?;
+    let key = format!("{}:{}", provider.key(), profile.uuid);
+    let dl = &app.installer.downloader;
+    let ready = if provider == Provider::Microsoft {
+        let tokens: microsoft::Tokens = secrets::get(&key)?.ok_or(Error::SessionExpired)?;
+        let (ready, fresh) = Microsoft::new(dl)?.prepare(&profile, &tokens).await?;
+        fresh.map(|t| secrets::set(&key, &t)).transpose()?;
+        ready
+    } else {
+        let tokens: Tokens = secrets::get(&key)?.ok_or(Error::SessionExpired)?;
+        let (ready, fresh) = Ely::new(dl).prepare(&profile, &tokens).await?;
+        fresh.map(|t| secrets::set(&key, &t)).transpose()?;
+        ready
+    };
+    match ready {
         Ready::Unreachable(s) => Ok((s, false)),
-        Ready::Online(s, fresh, new) => {
-            if new != tokens {
-                secrets::set(&key, &new)?;
-            }
+        Ready::Online(s, fresh) => {
             if fresh != profile {
-                app.store.lock().unwrap().set_ely_profile(Some(&fresh))?;
+                app.store.lock().unwrap().set_profile(provider, Some(&fresh))?;
             }
             Ok((s, true))
         }
     }
+}
+
+async fn microsoft_skin(app: &App, png: Vec<u8>, slim: bool) -> Result<(), Error> {
+    match account_session(app, Provider::Microsoft).await? {
+        (s, true) => {
+            Microsoft::new(&app.installer.downloader)?
+                .upload_skin(&s.access_token, png, slim)
+                .await
+        }
+        _ => Err(Error::Network {
+            host: "Microsoft".into(),
+        }),
+    }
+}
+
+#[tauri::command]
+async fn ms_start(app: State<'_, App>) -> CmdResult<DeviceCode> {
+    let code = Microsoft::new(&app.installer.downloader)
+        .map_err(text)?
+        .start()
+        .await
+        .map_err(text)?;
+    *app.device.lock().unwrap() = Some(code.clone());
+    Ok(code)
+}
+
+#[tauri::command]
+async fn ms_wait(app: State<'_, App>) -> CmdResult<Option<Profile>> {
+    let code = app.device.lock().unwrap().take().ok_or("Почни вхід ще раз.")?;
+    let ms = Microsoft::new(&app.installer.downloader).map_err(text)?;
+    let Some((profile, tokens)) = cancellable(&app, ms.wait(&code)).await? else {
+        return Ok(None);
+    };
+    secrets::set(&format!("microsoft:{}", profile.uuid), &tokens).map_err(text)?;
+    app.store
+        .lock()
+        .unwrap()
+        .set_profile(Provider::Microsoft, Some(&profile))
+        .map_err(text)?;
+    Ok(Some(profile))
 }
 
 /// `None` — потрібен код двофакторного захисту.
@@ -194,7 +258,7 @@ async fn ely_login(
             app.store
                 .lock()
                 .unwrap()
-                .set_ely_profile(Some(&profile))
+                .set_profile(Provider::Ely, Some(&profile))
                 .map_err(text)?;
             Ok(Some(profile))
         }
@@ -202,62 +266,107 @@ async fn ely_login(
 }
 
 #[tauri::command]
-async fn ely_logout(app: State<'_, App>) -> CmdResult<()> {
-    let profile = app.store.lock().unwrap().ely_profile().map_err(text)?;
+async fn logout(app: State<'_, App>, provider: Provider) -> CmdResult<()> {
+    let profile = app.store.lock().unwrap().profile(provider).map_err(text)?;
     if let Some(p) = profile {
-        let key = format!("ely:{}", p.uuid);
-        if let Ok(Some(tokens)) = secrets::get::<Tokens>(&key) {
-            let _ = Ely::new(&app.installer.downloader).logout(&tokens).await;
+        let key = format!("{}:{}", provider.key(), p.uuid);
+        if provider == Provider::Ely {
+            if let Ok(Some(tokens)) = secrets::get::<Tokens>(&key) {
+                let _ = Ely::new(&app.installer.downloader).logout(&tokens).await;
+            }
         }
         secrets::delete(&key).map_err(text)?;
     }
-    app.store.lock().unwrap().set_ely_profile(None).map_err(text)
+    app.store.lock().unwrap().set_profile(provider, None).map_err(text)
+}
+
+/// Новіший випуск лаунчера, якщо він є.
+#[tauri::command]
+async fn check_update(app: State<'_, App>) -> CmdResult<Option<String>> {
+    #[derive(serde::Deserialize)]
+    struct Release {
+        tag_name: String,
+    }
+    let url = "https://api.github.com/repos/SashaSashaaa/brynza-launcher/releases/latest";
+    let Ok(bytes) = app.installer.downloader.get_bytes(url).await else {
+        return Ok(None);
+    };
+    let Ok(r) = serde_json::from_slice::<Release>(&bytes) else {
+        return Ok(None);
+    };
+    let num = |v: &str| {
+        v.trim_start_matches('v')
+            .split('.')
+            .map(|p| p.parse().unwrap_or(0))
+            .collect::<Vec<u32>>()
+    };
+    Ok((num(&r.tag_name) > num(brynza_core::LAUNCHER_VERSION)).then_some(r.tag_name))
 }
 
 #[tauri::command]
-async fn play(handle: AppHandle, app: State<'_, App>, version_id: String) -> CmdResult<Outcome> {
+async fn play(handle: AppHandle, app: State<'_, App>, instance_id: String) -> CmdResult<Outcome> {
     if app.running.load(SeqCst) {
         return Err("Гра вже запущена.".into());
     }
     let settings = app.store.lock().unwrap().load().map_err(text)?;
+    let mut profile = app.store.lock().unwrap().instance(&instance_id).map_err(text)?;
+    let version_id = profile.version_id.clone();
+    let game_dir = app.installer.paths.instance(&instance_id).map_err(text)?;
     let inst = &app.installer;
     let mut jar = None;
     let session = match settings.provider {
         Provider::Offline => auth::offline_session(&settings.nickname).map_err(text)?,
-        Provider::Ely => match ely_session(&app).await.map_err(text)? {
-            (session, true) => {
+        provider => match account_session(&app, provider).await.map_err(text)? {
+            (session, true) if provider == Provider::Ely => {
                 jar = Some(
-                    injector::ensure(&inst.paths, &inst.downloader, injector::RELEASE_URL)
+                    injector::Agent::prepare(&inst.paths, &inst.downloader)
                         .await
                         .map_err(text)?,
                 );
                 session
             }
+            (session, true) => session,
             (session, false) => {
                 note(
                     &handle,
                     "WARN",
-                    "ely.by недоступний: гра запускається офлайн, без скіна й серверів ely.by.".into(),
+                    "Сервіс входу недоступний: гра запускається офлайн, без скіна й онлайн-серверів.".into(),
                 );
                 session
             }
         },
     };
     let progress = progress_sink(&handle);
-    let install = inst.install(&version_id, settings.java_path.as_deref(), Check::Quick, &progress);
+    let install = inst.install(
+        &version_id,
+        profile.loader.zip(profile.loader_version.as_deref()),
+        &game_dir,
+        settings.java_path.as_deref(),
+        Check::Quick,
+        &progress,
+    );
     let Some(ready) = cancellable(&app, install).await? else {
         return Ok(Outcome::Cancelled);
     };
 
-    let game_dir = inst.paths.default_instance();
     let args = launch::build_args(
         &ready,
         &session,
         &game_dir,
         &inst.paths.libraries(),
-        settings.memory_mb,
-        jar.as_deref(),
+        profile.memory_mb.unwrap_or(settings.memory_mb),
+        jar.as_ref(),
     );
+    if session.access_token == "0" {
+        if let Some(id) = &settings.skin_id {
+            let png = skins::file(&inst.paths, id).ok().and_then(|p| std::fs::read(p).ok());
+            if let Some(png) = png {
+                skins::apply_local(&game_dir, &session.name, &png).map_err(text)?;
+            }
+        }
+    }
+    profile.last_played = Some(brynza_core::instances::now());
+    app.store.lock().unwrap().put_instance(&profile).map_err(text)?;
     if app.running.swap(true, SeqCst) {
         return Err("Гра вже запущена.".into());
     }
@@ -306,15 +415,23 @@ async fn play(handle: AppHandle, app: State<'_, App>, version_id: String) -> Cmd
 }
 
 #[tauri::command]
-async fn verify(handle: AppHandle, app: State<'_, App>, version_id: String) -> CmdResult<Outcome> {
+async fn verify(handle: AppHandle, app: State<'_, App>, instance_id: String) -> CmdResult<Outcome> {
     if app.running.load(SeqCst) {
         return Err("Спершу закрий гру.".into());
     }
     let settings = app.store.lock().unwrap().load().map_err(text)?;
+    let profile = app.store.lock().unwrap().instance(&instance_id).map_err(text)?;
+    let version_id = profile.version_id.clone();
+    let game_dir = app.installer.paths.instance(&instance_id).map_err(text)?;
     let progress = progress_sink(&handle);
-    let work = app
-        .installer
-        .install(&version_id, settings.java_path.as_deref(), Check::Full, &progress);
+    let work = app.installer.install(
+        &version_id,
+        profile.loader.zip(profile.loader_version.as_deref()),
+        &game_dir,
+        settings.java_path.as_deref(),
+        Check::Full,
+        &progress,
+    );
     Ok(match cancellable(&app, work).await? {
         Some(_) => Outcome::Done,
         None => Outcome::Cancelled,
@@ -336,8 +453,8 @@ fn stop_game(app: State<'_, App>) {
 }
 
 #[tauri::command]
-fn open_game_folder(handle: AppHandle, app: State<'_, App>) -> CmdResult<()> {
-    let dir = app.installer.paths.default_instance();
+fn open_game_folder(handle: AppHandle, app: State<'_, App>, id: String) -> CmdResult<()> {
+    let dir = app.installer.paths.instance(&id).map_err(text)?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     handle
         .opener()
@@ -350,6 +467,8 @@ fn open_site(handle: AppHandle, site: String) -> CmdResult<()> {
     let url = match site.as_str() {
         "minecraft" => "https://www.minecraft.net/",
         "ely-register" => "https://account.ely.by/register",
+        "microsoft-code" => "https://www.microsoft.com/link",
+        "releases" => "https://github.com/SashaSashaaa/brynza-launcher/releases/latest",
         "ely-skins" => "https://ely.by/skins",
         _ => return Err("Невідоме посилання.".into()),
     };
@@ -359,6 +478,7 @@ fn open_site(handle: AppHandle, site: String) -> CmdResult<()> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // BRYNZA_HOME дає змогу тримати дані в іншій папці (тести, флешка).
             let root = match std::env::var_os("BRYNZA_HOME") {
@@ -372,6 +492,7 @@ pub fn run() {
                 task: Mutex::new(None),
                 running: Arc::new(AtomicBool::new(false)),
                 game: Mutex::new(None),
+                device: Mutex::new(None),
             });
             Ok(())
         })
@@ -386,7 +507,38 @@ pub fn run() {
             open_game_folder,
             open_site,
             ely_login,
-            ely_logout
+            logout,
+            ms_start,
+            ms_wait,
+            check_update,
+            library::instances,
+            library::save_instance,
+            library::copy_instance,
+            library::delete_instance,
+            library::loader_versions,
+            library::content_list,
+            library::content_search,
+            library::content_install,
+            library::content_updates,
+            library::content_update_all,
+            library::content_toggle,
+            library::content_remove,
+            library::content_add,
+            library::pack_import,
+            library::pack_export,
+            library::world_list,
+            library::world_backup,
+            library::world_restore,
+            library::world_forget,
+            library::diagnose,
+            library::skin_list,
+            library::skin_save,
+            library::skin_import,
+            library::skin_import_url,
+            library::skin_delete,
+            library::skin_export,
+            library::skin_template,
+            library::skin_apply
         ])
         .run(tauri::generate_context!())
         .expect("не вдалося запустити лаунчер");

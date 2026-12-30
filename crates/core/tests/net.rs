@@ -1,0 +1,114 @@
+//! Перевірки на справжніх сервісах: cargo test -p brynza-core --test net -- --ignored
+use brynza_core::{content::*, download::*, instances::*, loaders::*, paths::Paths, settings::Store};
+use std::{collections::HashSet, sync::Arc};
+
+fn quiet() -> OnProgress {
+    Arc::new(|_| {})
+}
+
+fn world() -> (tempfile::TempDir, Paths, Store, Downloader) {
+    let d = tempfile::tempdir().unwrap();
+    let p = Paths::new(d.path());
+    let s = Store::open(&p.database()).unwrap();
+    (d, p, s, Downloader::new().unwrap())
+}
+
+#[tokio::test]
+#[ignore]
+async fn mod_with_dependencies_update_and_pack_roundtrip() {
+    let (_d, paths, store, dl) = world();
+    let inst = Instance {
+        id: "a".into(),
+        name: "Тест".into(),
+        version_id: "1.21.1".into(),
+        loader: Some(Loader::Fabric),
+        loader_version: versions(&dl, Loader::Fabric, "1.21.1")
+            .await
+            .unwrap()
+            .into_iter()
+            .next(),
+        memory_mb: None,
+        last_played: None,
+    };
+    store.put_instance(&inst).unwrap();
+    let dir = paths.instance("a").unwrap();
+    let found = search(&dl, Kind::Mod, "mod menu", Some(&inst), 0).await.unwrap();
+    let hit = found.hits.iter().find(|h| h.title == "Mod Menu").unwrap();
+    let items = plan(&dl, &inst, &HashSet::new(), &hit.project_id, Kind::Mod)
+        .await
+        .unwrap();
+    println!("{:?}", items.iter().map(|i| &i.title).collect::<Vec<_>>());
+    assert!(items.iter().any(|i| i.title == "Fabric API"));
+    fetch(&dl, &dir, &items, &quiet()).await.unwrap();
+    store.put_content(&dir, "a", &items).unwrap();
+    let list = store.content(&dir, "a").unwrap();
+    assert_eq!(list.len(), items.len());
+    println!("оновлень: {}", updates(&dl, &inst, &list).await.unwrap().len());
+
+    std::fs::create_dir_all(dir.join("config")).unwrap();
+    std::fs::write(dir.join("config/a.txt"), "x").unwrap();
+    std::fs::create_dir_all(dir.join("saves/w")).unwrap();
+    std::fs::write(dir.join("saves/w/level.dat"), "x").unwrap();
+    let out = paths.root.join("p.mrpack");
+    export_pack(&dl, &inst, &dir, &list, &out).await.unwrap();
+    assert!(std::fs::metadata(&out).unwrap().len() < 20_000);
+    let (copy, got) = import_pack(&paths, &dl, std::fs::read(&out).unwrap(), &quiet())
+        .await
+        .unwrap();
+    assert_eq!(
+        (copy.loader, &copy.loader_version, got.len()),
+        (inst.loader, &inst.loader_version, items.len())
+    );
+    let to = paths.instance(&copy.id).unwrap();
+    assert!(to.join("config/a.txt").is_file() && !to.join("saves").exists());
+
+    toggle(&dir, Kind::Mod, &list[0].file, false).unwrap();
+    assert!(!store.content(&dir, "a").unwrap()[0].enabled);
+    store.remove_content(&dir, "a", Kind::Mod, &list[0].file).unwrap();
+    assert_eq!(store.content(&dir, "a").unwrap().len(), items.len() - 1);
+}
+
+#[tokio::test]
+#[ignore]
+async fn real_modpack() {
+    let (_d, paths, _s, dl) = world();
+    let bytes = modpack_file(&dl, "fabulously-optimized").await.unwrap();
+    let (inst, items) = import_pack(&paths, &dl, bytes, &quiet()).await.unwrap();
+    println!("{inst:?} {}", items.len());
+    assert!(items.len() > 10 && inst.loader == Some(Loader::Fabric));
+}
+
+#[tokio::test]
+#[ignore]
+async fn shaders_and_resourcepacks_and_skin_mod() {
+    let (_d, _p, _s, dl) = world();
+    let i = Instance {
+        id: "a".into(),
+        name: "x".into(),
+        version_id: "1.21.1".into(),
+        loader: Some(Loader::Fabric),
+        loader_version: None,
+        memory_mb: None,
+        last_played: None,
+    };
+    for kind in [Kind::Shader, Kind::Resourcepack, Kind::Modpack] {
+        assert!(!search(&dl, kind, "", Some(&i), 0).await.unwrap().hits.is_empty());
+    }
+    for (l, v) in [
+        (Loader::Fabric, "1.21.1"),
+        (Loader::Forge, "1.12.2"),
+        (Loader::Forge, "1.20.1"),
+        (Loader::Neoforge, "1.21.1"),
+    ] {
+        let i = Instance {
+            loader: Some(l),
+            version_id: v.into(),
+            ..i.clone()
+        };
+        let r = plan(&dl, &i, &HashSet::new(), CUSTOM_SKIN_LOADER, Kind::Mod).await;
+        println!(
+            "{l:?} {v}: {:?}",
+            r.map(|x| x.into_iter().map(|i| i.file).collect::<Vec<_>>())
+        );
+    }
+}

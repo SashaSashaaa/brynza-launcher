@@ -108,7 +108,7 @@ async fn refreshes_expired_token() {
     let dl = Downloader::insecure_for_tests();
     let (p, t) = saved();
     match (Ely { dl: &dl, base }).prepare(&p, &t).await.ok().unwrap() {
-        Ready::Online(s, _, t) => {
+        (Ready::Online(s, _), Some(t)) => {
             assert_eq!(
                 (s.access_token.as_str(), t.access_token.as_str()),
                 ("fresh-token", "fresh-token")
@@ -132,7 +132,7 @@ async fn revoked_session_and_outage_differ() {
     for base in [down, "http://127.0.0.1:1".into()] {
         match (Ely { dl: &dl, base }).prepare(&p, &t).await.ok().unwrap() {
             // Нік і UUID ті самі, але справжній токен у гру не йде.
-            Ready::Unreachable(s) => {
+            (Ready::Unreachable(s), _) => {
                 assert_eq!((s.uuid, s.access_token), (p.uuid.clone(), "0".into()))
             }
             _ => panic!("мав бути офлайн"),

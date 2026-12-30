@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import type { LogLine } from "../api";
+import type { Advice, LogLine } from "../api";
 
 const BAD = new Set(["WARN", "ERROR", "FATAL"]);
 
-export function Journal({ log, running }: { log: LogLine[]; running: boolean }) {
+export function Journal({ log, running, advice }: { log: LogLine[]; running: boolean; advice: Advice[] }) {
   const [onlyBad, setOnlyBad] = useState(false);
   const [copied, setCopied] = useState(false);
   const box = useRef<HTMLDivElement>(null);
@@ -33,6 +33,16 @@ export function Journal({ log, running }: { log: LogLine[]; running: boolean }) 
           {copied ? "Скопійовано" : "Копіювати"}
         </button>
       </header>
+      {advice.length > 0 && (
+        <ul className="advice">
+          {advice.map((a) => (
+            <li key={a.title}>
+              <strong>{a.title}</strong>
+              <span>{a.advice}</span>
+            </li>
+          ))}
+        </ul>
+      )}
       {lines.length === 0 ? (
         <p className="empty">
           {log.length > 0
