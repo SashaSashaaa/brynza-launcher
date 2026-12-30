@@ -120,10 +120,7 @@ mod tests {
     #[test]
     fn rejects_escaping_paths() {
         let base = Path::new("/data");
-        assert_eq!(
-            safe_join(base, "a/b.jar").unwrap(),
-            Path::new("/data/a/b.jar")
-        );
+        assert_eq!(safe_join(base, "a/b.jar").unwrap(), Path::new("/data/a/b.jar"));
         for bad in ["../x", "a/../../x", "/etc/passwd", "C:\\x", "a\\..\\b", ""] {
             assert!(safe_join(base, bad).is_err(), "{bad}");
         }
@@ -136,10 +133,7 @@ mod tests {
 
     #[test]
     fn checks_symlinks() {
-        assert!(link_stays_inside(
-            "legal/java.xml/LICENSE",
-            "../java.base/LICENSE"
-        ));
+        assert!(link_stays_inside("legal/java.xml/LICENSE", "../java.base/LICENSE"));
         assert!(!link_stays_inside("bin/x", "../../evil"));
         assert!(!link_stays_inside("bin/x", "/etc/passwd"));
     }

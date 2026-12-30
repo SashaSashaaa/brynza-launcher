@@ -12,8 +12,7 @@ describe("нік", () => {
 
 describe("список версій", () => {
   const all = [v("1.21", "release"), v("24w14a", "snapshot"), v("23w01a", "snapshot", true), v("b1.7.3", "old_beta")];
-  const ids = (o: object) =>
-    filterVersions(all, { query: "", snapshots: false, old: false, ...o }).map((x) => x.id);
+  const ids = (o: object) => filterVersions(all, { query: "", snapshots: false, old: false, ...o }).map((x) => x.id);
   it("ховає снапшоти, але лишає завантажені", () => expect(ids({})).toEqual(["1.21", "23w01a"]));
   it("вмикає типи окремо", () => {
     expect(ids({ snapshots: true })).toEqual(["1.21", "24w14a", "23w01a"]);

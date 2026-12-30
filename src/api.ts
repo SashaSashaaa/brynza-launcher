@@ -1,7 +1,15 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
+export type Provider = "offline" | "ely";
+
+export interface Profile {
+  uuid: string;
+  name: string;
+}
+
 export interface Settings {
+  provider: Provider;
   nickname: string;
   versionId: string | null;
   memoryMb: number;
@@ -13,6 +21,7 @@ export interface Settings {
 
 export interface Startup {
   settings: Settings;
+  ely: Profile | null;
   os: "macos" | "windows" | "linux";
   arch: string;
   totalMemoryMb: number;
@@ -64,7 +73,10 @@ export const api = {
   cancel: () => invoke<void>("cancel"),
   stopGame: () => invoke<void>("stop_game"),
   openGameFolder: () => invoke<void>("open_game_folder"),
-  openStore: () => invoke<void>("open_store"),
+  openSite: (site: "minecraft" | "ely-register" | "ely-skins") => invoke<void>("open_site", { site }),
+  elyLogin: (login: string, password: string, code: string) =>
+    invoke<Profile | null>("ely_login", { login, password, code }),
+  elyLogout: () => invoke<void>("ely_logout"),
 };
 
 /** Підписка на подію; повертає функцію відписки для useEffect. */

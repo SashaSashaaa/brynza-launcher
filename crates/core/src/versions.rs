@@ -48,6 +48,9 @@ pub struct VersionDetail {
     pub downloads: ClientDownloads,
     pub java_version: Option<JavaVersion>,
     pub logging: Option<Logging>,
+    /// Аргументи завантажувача модів для версій зі старим форматом.
+    #[serde(skip)]
+    pub extra: Arguments,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -120,8 +123,11 @@ pub struct LibraryFile {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct RemoteFile {
+    #[serde(default)]
     pub url: String,
     pub sha1: String,
+    /// 0 — розмір невідомий.
+    #[serde(default)]
     pub size: u64,
 }
 
@@ -195,13 +201,11 @@ impl Rule {
         }
         let Some(os) = &self.os else { return true };
         let name = os.name.as_deref().map_or(true, |n| n == t.mojang_os());
-        let arch = os
-            .arch
+        let arch = os.arch.as_deref().map_or(true, |a| Arch::parse(a) == Some(t.arch));
+        let version = os
+            .version
             .as_deref()
-            .map_or(true, |a| Arch::parse(a) == Some(t.arch));
-        let version = os.version.as_deref().map_or(true, |v| {
-            Regex::new(v).is_ok_and(|re| re.is_match(&t.os_version))
-        });
+            .map_or(true, |v| Regex::new(v).is_ok_and(|re| re.is_match(&t.os_version)));
         name && arch && version
     }
 }
@@ -261,10 +265,7 @@ impl VersionDetail {
         t
     }
 
-    pub fn classpath_libraries<'a>(
-        &'a self,
-        t: &'a Target,
-    ) -> impl Iterator<Item = &'a LibraryFile> {
+    pub fn classpath_libraries<'a>(&'a self, t: &'a Target) -> impl Iterator<Item = &'a LibraryFile> {
         self.libraries
             .iter()
             .filter(|l| allowed(&l.rules, t))
@@ -312,8 +313,7 @@ mod tests {
 
     #[test]
     fn rule_version_arch_features() {
-        let old_mac =
-            rules(r#"[{"action":"allow","os":{"name":"osx","version":"^10\\.5\\.\\d$"}}]"#);
+        let old_mac = rules(r#"[{"action":"allow","os":{"name":"osx","version":"^10\\.5\\.\\d$"}}]"#);
         assert!(allowed(&old_mac, &target(Os::Macos, Arch::X64, "10.5.8")));
         assert!(!allowed(&old_mac, &target(Os::Macos, Arch::X64, "14.2.1")));
         let x86 = rules(r#"[{"action":"allow","os":{"arch":"x86"}}]"#);

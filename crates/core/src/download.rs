@@ -66,10 +66,7 @@ impl Downloader {
             .read_timeout(Duration::from_secs(30))
             .build()
             .map_err(|e| Error::Other(format!("Не вдалося підготувати мережу: {e}")))?;
-        Ok(Downloader {
-            client,
-            retry_delay,
-        })
+        Ok(Downloader { client, retry_delay })
     }
 
     pub async fn get_bytes(&self, url: &str) -> Result<Vec<u8>> {
@@ -77,13 +74,22 @@ impl Downloader {
         Ok(res.bytes().await.map_err(|_| network(url))?.to_vec())
     }
 
-    async fn send(&self, url: &str) -> Result<reqwest::Response> {
+    /// POST із JSON; коди помилок віддає як є, бо їх зміст залежить від сервісу.
+    pub async fn post_json(&self, url: &str, body: &serde_json::Value) -> Result<(u16, Vec<u8>)> {
         let res = self
             .client
-            .get(url)
+            .post(url)
+            .header("content-type", "application/json")
+            .body(body.to_string())
             .send()
             .await
             .map_err(|_| network(url))?;
+        let status = res.status().as_u16();
+        Ok((status, res.bytes().await.map_err(|_| network(url))?.to_vec()))
+    }
+
+    async fn send(&self, url: &str) -> Result<reqwest::Response> {
+        let res = self.client.get(url).send().await.map_err(|_| network(url))?;
         if !res.status().is_success() {
             return Err(Error::Http {
                 host: host(url),
@@ -94,18 +100,9 @@ impl Downloader {
     }
 
     /// Завантажує лише відсутні або пошкоджені файли. Скасування — через drop.
-    pub async fn ensure(
-        &self,
-        stage: &str,
-        tasks: Vec<FileTask>,
-        check: Check,
-        progress: &OnProgress,
-    ) -> Result<()> {
+    pub async fn ensure(&self, stage: &str, tasks: Vec<FileTask>, check: Check, progress: &OnProgress) -> Result<()> {
         let mut seen = HashSet::new();
-        let tasks: Vec<_> = tasks
-            .into_iter()
-            .filter(|t| seen.insert(t.path.clone()))
-            .collect();
+        let tasks: Vec<_> = tasks.into_iter().filter(|t| seen.insert(t.path.clone())).collect();
         let missing: Vec<FileTask> = stream::iter(tasks)
             .map(|t| async move {
                 let bad = tokio::task::spawn_blocking(move || (!is_valid(&t, check)).then_some(t))
@@ -165,17 +162,13 @@ impl Downloader {
     async fn fetch_once(&self, task: &FileTask, meter: &Meter, counted: &mut u64) -> Result<()> {
         let mut res = self.send(&task.url).await?;
         if let Some(dir) = task.path.parent() {
-            tokio::fs::create_dir_all(dir)
-                .await
-                .map_err(Error::io(dir))?;
+            tokio::fs::create_dir_all(dir).await.map_err(Error::io(dir))?;
         }
         let part = part_path(&task.path);
-        let mut file = tokio::fs::File::create(&part)
-            .await
-            .map_err(Error::io(&part))?;
+        let mut file = tokio::fs::File::create(&part).await.map_err(Error::io(&part))?;
         let mut hash = Sha1::new();
         while let Some(chunk) = res.chunk().await.map_err(|_| network(&task.url))? {
-            if *counted + chunk.len() as u64 > task.size {
+            if task.size > 0 && *counted + chunk.len() as u64 > task.size {
                 return Err(checksum(task));
             }
             hash.update(&chunk);
@@ -242,10 +235,8 @@ impl Meter {
 }
 
 fn is_valid(task: &FileTask, check: Check) -> bool {
-    let size_ok = std::fs::metadata(&task.path).is_ok_and(|m| m.is_file() && m.len() == task.size);
-    size_ok
-        && (check == Check::Quick
-            || sha1_file(&task.path).is_ok_and(|h| h.eq_ignore_ascii_case(&task.sha1)))
+    let size_ok = std::fs::metadata(&task.path).is_ok_and(|m| m.is_file() && (task.size == 0 || m.len() == task.size));
+    size_ok && (check == Check::Quick || sha1_file(&task.path).is_ok_and(|h| h.eq_ignore_ascii_case(&task.sha1)))
 }
 
 pub fn sha1_file(path: &Path) -> std::io::Result<String> {
@@ -279,8 +270,7 @@ fn make_executable(path: &Path) -> Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))
-            .map_err(Error::io(path))?;
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).map_err(Error::io(path))?;
     }
     let _ = path;
     Ok(())
@@ -303,11 +293,6 @@ fn network(url: &str) -> Error {
 
 fn checksum(task: &FileTask) -> Error {
     Error::Checksum {
-        file: task
-            .path
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .into_owned(),
+        file: task.path.file_name().unwrap_or_default().to_string_lossy().into_owned(),
     }
 }

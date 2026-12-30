@@ -1,5 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { api, on, type Exit, type LogLine, type Progress, type Settings, type Startup, type VersionList } from "./api";
+import {
+  api,
+  on,
+  type Exit,
+  type LogLine,
+  type Profile,
+  type Progress,
+  type Settings,
+  type Startup,
+  type VersionList,
+} from "./api";
 import { Journal } from "./components/Journal";
 import { Notice } from "./components/Notice";
 import { Play } from "./components/Play";
@@ -20,6 +30,7 @@ const PAGES: [Page, string][] = [
 const MAX_LOG = 5000;
 
 export default function App() {
+  const [ely, setEly] = useState<Profile | null>(null);
   const [info, setInfo] = useState<Startup | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [list, setList] = useState<VersionList | null>(null);
@@ -49,6 +60,7 @@ export default function App() {
       .then((s) => {
         setInfo(s);
         setSettings(s.settings);
+        setEly(s.ely);
         if (s.gameRunning) setPhase("running");
       })
       .catch(fail);
@@ -113,9 +125,7 @@ export default function App() {
         setMessage({ tone: "ok", text: `Файли версії ${id} цілі.` });
       }
       if (outcome === "done") {
-        setList((l) =>
-          l && { ...l, versions: l.versions.map((v) => (v.id === id ? { ...v, installed: true } : v)) },
-        );
+        setList((l) => l && { ...l, versions: l.versions.map((v) => (v.id === id ? { ...v, installed: true } : v)) });
       }
     } catch (e) {
       fail(e);
@@ -165,6 +175,9 @@ export default function App() {
           <Play
             settings={settings}
             change={change}
+            ely={ely}
+            setEly={setEly}
+            onError={fail}
             versionId={versionId}
             version={list?.versions.find((v) => v.id === versionId) ?? null}
             listError={listError}

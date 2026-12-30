@@ -10,6 +10,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let (dir, version) = (args.next().ok_or("папка?")?, args.next().ok_or("версія?")?);
     let seconds: u64 = args.next().map_or(Ok(60), |s| s.parse())?;
+    let loader = args.next().and_then(|l| brynza_core::loaders::Loader::parse(&l));
     let inst = Installer::new(Paths::new(std::path::absolute(dir)?))?;
     let (manifest, offline) = inst.manifest().await?;
     let id = if version == "latest" {
@@ -17,34 +18,40 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         version
     };
+    let lv = match loader {
+        Some(l) => brynza_core::loaders::versions(&inst.downloader, l, &id)
+            .await?
+            .into_iter()
+            .next(),
+        None => None,
+    };
+    println!("== завантажувач: {loader:?} {lv:?}");
     let start = Instant::now();
+    let game_dir = inst.paths.default_instance();
     let stage = Mutex::new(String::new());
     let progress: brynza_core::download::OnProgress = Arc::new(move |p| {
         let mut s = stage.lock().unwrap();
         if *s != p.stage {
-            println!(
-                "== {} ({} файлів, {} МБ)",
-                p.stage,
-                p.total_files,
-                p.total_bytes >> 20
-            );
+            println!("== {} ({} файлів, {} МБ)", p.stage, p.total_files, p.total_bytes >> 20);
             *s = p.stage;
         }
     });
-    let ready = inst.install(&id, None, Check::Quick, &progress).await?;
+    let ready = inst
+        .install(&id, loader.zip(lv.as_deref()), &game_dir, None, Check::Quick, &progress)
+        .await?;
     println!(
         "== {id} готова за {:?}, список офлайн: {offline}, Java: {}",
         start.elapsed(),
         ready.java.display()
     );
-    let game_dir = inst.paths.default_instance();
     let session = auth::offline_session("Brynza_Test")?;
-    let argv = launch::build_args(&ready, &session, &game_dir, &inst.paths.libraries(), 2048);
+    let argv = launch::build_args(&ready, &session, &game_dir, &inst.paths.libraries(), 2048, None);
     let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
     let mut game = launch::spawn(
         &ready.java,
         &argv,
         &game_dir,
+        vec![],
         Arc::new(move |e| {
             let _ = tx.send(e);
         }),

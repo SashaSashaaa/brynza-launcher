@@ -26,14 +26,12 @@ struct World {
     installer: Installer,
 }
 
-const FAKE_JAVA: &str =
-    "#!/bin/sh\necho \"cwd=$(pwd)\"\nfor a in \"$@\"; do echo \"arg=$a\"; done\nexit 3\n";
+const FAKE_JAVA: &str = "#!/bin/sh\necho \"cwd=$(pwd)\"\nfor a in \"$@\"; do echo \"arg=$a\"; done\nexit 3\n";
 
 fn zip_with(name: &str) -> Vec<u8> {
     let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     for n in [name, "META-INF/MANIFEST.MF"] {
-        z.start_file(n, zip::write::SimpleFileOptions::default())
-            .unwrap();
+        z.start_file(n, zip::write::SimpleFileOptions::default()).unwrap();
         z.write_all(b"native code").unwrap();
     }
     z.finish().unwrap().into_inner()
@@ -68,10 +66,7 @@ impl World {
             }
         });
         // Пробіл і кирилиця в шляху — звичайна річ для папок користувача.
-        let dir = tempfile::Builder::new()
-            .prefix("мій лаунчер ")
-            .tempdir()
-            .unwrap();
+        let dir = tempfile::Builder::new().prefix("мій лаунчер ").tempdir().unwrap();
         let installer = Installer {
             paths: Paths::new(dir.path()),
             downloader: Downloader::insecure_for_tests(),
@@ -116,8 +111,7 @@ impl World {
         let sound = b"ogg".to_vec();
         let hash = sha1_bytes(&sound);
         self.put(&format!("/assets/{}/{hash}", &hash[..2]), sound);
-        let index =
-            json!({"virtual": true, "objects": {"sounds/a.ogg": {"hash": hash, "size": 3}}});
+        let index = json!({"virtual": true, "objects": {"sounds/a.ogg": {"hash": hash, "size": 3}}});
         let mut index = self.put_json("/index.json", &index);
         index["id"] = "idx".into();
         let mut log = self.put("/log.xml", "<x/>");
@@ -173,30 +167,30 @@ impl World {
             "bin/java2": {"type": "link", "target": "java"},
         }});
         let manifest = self.put_json("/runtime.json", &runtime);
-        self.put_json("/java.json", &json!({"linux": {
-            "jre-legacy": [{"manifest": manifest}], "java-runtime-delta": [{"manifest": manifest}]}}));
+        self.put_json(
+            "/java.json",
+            &json!({"linux": {
+            "jre-legacy": [{"manifest": manifest}], "java-runtime-delta": [{"manifest": manifest}]}}),
+        );
     }
 
     async fn install(&self, id: &str, check: Check) -> Result<Installed, Error> {
         let quiet: OnProgress = Arc::new(|_| {});
-        self.installer.install(id, None, check, &quiet).await
+        self.installer
+            .install(id, None, &self.installer.paths.default_instance(), None, check, &quiet)
+            .await
     }
 
     async fn run(&self, inst: &Installed) -> (Vec<String>, Option<i32>) {
         let game_dir = self.installer.paths.default_instance();
         let session = offline_session("Taras_1").unwrap();
-        let args = build_args(
-            inst,
-            &session,
-            &game_dir,
-            &self.installer.paths.libraries(),
-            2048,
-        );
+        let args = build_args(inst, &session, &game_dir, &self.installer.paths.libraries(), 2048, None);
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
         let _handle = spawn(
             &inst.java,
             &args,
             &game_dir,
+            vec![],
             Arc::new(move |e| {
                 let _ = tx.send(e);
             }),
@@ -222,10 +216,7 @@ async fn installs_and_launches_legacy_format() {
     let inst = w.install("1.7.10", Check::Quick).await.unwrap();
     assert!(inst.natives.join("liblwjgl.so").is_file());
     assert!(!inst.natives.join("META-INF").exists());
-    assert_eq!(
-        std::fs::read(inst.legacy_assets.join("sounds/a.ogg")).unwrap(),
-        b"ogg"
-    );
+    assert_eq!(std::fs::read(inst.legacy_assets.join("sounds/a.ogg")).unwrap(), b"ogg");
     assert!(inst.java.with_file_name("java2").exists());
 
     let (lines, code) = w.run(&inst).await;
@@ -257,10 +248,7 @@ async fn launches_modern_format() {
     for absent in ["arg=-XstartOnFirstThread", "arg=--demo"] {
         assert!(!lines.contains(&absent.into()), "{absent}");
     }
-    let main = lines
-        .iter()
-        .position(|l| l == "arg=net.minecraft.client.Main")
-        .unwrap();
+    let main = lines.iter().position(|l| l == "arg=net.minecraft.client.Main").unwrap();
     let cp = lines.iter().position(|l| l == "arg=-cp").unwrap();
     let user = lines.iter().position(|l| l == "arg=--username").unwrap();
     assert!(cp < main && main < user);
@@ -280,10 +268,7 @@ async fn works_without_network_after_install() {
     assert_eq!(w.run(&inst).await.1, Some(3));
     // Повна перевірка цілих файлів теж не вимагає мережі.
     w.install("1.21", Check::Full).await.unwrap();
-    assert!(
-        w.installer.manifest().await.unwrap().1,
-        "список має бути зі сховища"
-    );
+    assert!(w.installer.manifest().await.unwrap().1, "список має бути зі сховища");
     assert!(w.hits.lock().unwrap().is_empty());
 
     let err = w.install("1.7.10", Check::Quick).await.unwrap_err();
@@ -296,10 +281,7 @@ async fn empty_cache_without_network() {
     let w = World::new().await;
     w.server.abort();
     tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    assert!(matches!(
-        w.installer.manifest().await,
-        Err(Error::Network { .. })
-    ));
+    assert!(matches!(w.installer.manifest().await, Err(Error::Network { .. })));
     assert!(matches!(
         w.install("1.21", Check::Quick).await,
         Err(Error::NotInstalled { .. })
@@ -321,10 +303,7 @@ async fn full_check_repairs_same_size_corruption() {
 async fn rejects_wrong_hash_and_unknown_version() {
     let w = World::new().await;
     w.publish("x.so");
-    w.files
-        .lock()
-        .unwrap()
-        .insert("/a/lib.jar".into(), b"bad".to_vec());
+    w.files.lock().unwrap().insert("/a/lib.jar".into(), b"bad".to_vec());
     let err = w.install("1.21", Check::Quick).await.unwrap_err();
     assert!(matches!(err, Error::Checksum { .. }), "{err}");
     assert!(!w.installer.paths.libraries().join("a/lib.jar").exists());
@@ -356,6 +335,7 @@ async fn stop_kills_game() {
         "sleep".as_ref(),
         &["30".into()],
         dir.path(),
+        vec![],
         Arc::new(move |e| {
             let _ = tx.send(e);
         }),
@@ -388,8 +368,36 @@ fn apple_silicon_uses_x64_for_old_versions() {
     let old = detail("org.lwjgl:lwjgl:3.2.2").game_target(&host);
     assert_eq!((old.arch, old.runtime_key()), (Arch::X64, Some("mac-os")));
     let new = detail("org.lwjgl:lwjgl:3.3.1:natives-macos-arm64").game_target(&host);
-    assert_eq!(
-        (new.arch, new.runtime_key()),
-        (Arch::Arm64, Some("mac-os-arm64"))
-    );
+    assert_eq!((new.arch, new.runtime_key()), (Arch::Arm64, Some("mac-os-arm64")));
+}
+
+#[tokio::test]
+async fn ely_adds_agent_and_hides_token() {
+    let w = World::new().await;
+    w.publish("x.so");
+    let inst = w.install("1.7.10", Check::Quick).await.unwrap();
+    let mut session = offline_session("Taras_1").unwrap();
+    session.access_token = "very-secret-token".into();
+    let jar = w.dir.path().join("inj.jar");
+    let args = build_args(&inst, &session, w.dir.path(), w.dir.path(), 2048, Some(&jar));
+    let agent = format!("-javaagent:{}=ely.by", jar.display());
+    let main = args.iter().position(|a| a.ends_with(".Main")).unwrap();
+    assert!(args.iter().position(|a| *a == agent).unwrap() < main);
+
+    let script = "echo \"(Session ID is token:very-secret-token:x)\"";
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let _h = spawn(
+        "sh".as_ref(),
+        &["-c".into(), script.into()],
+        w.dir.path(),
+        vec![session.access_token],
+        Arc::new(move |e| {
+            let _ = tx.send(e);
+        }),
+    )
+    .unwrap();
+    let GameEvent::Log(l) = rx.recv().await.unwrap() else {
+        panic!()
+    };
+    assert_eq!(l.text, "(Session ID is token:<приховано>:x)");
 }

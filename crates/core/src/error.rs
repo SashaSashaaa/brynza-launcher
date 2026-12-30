@@ -11,7 +11,9 @@ pub enum Error {
     Http { host: String, status: u16 },
     #[error("Файл «{file}» завантажився пошкодженим (хеш не збігається). Спробуй ще раз.")]
     Checksum { file: String },
-    #[error("Немає зв'язку з {host}, а версію {version} завантажено не повністю. Перевір інтернет і запусти її ще раз.")]
+    #[error(
+        "Немає зв'язку з {host}, а версію {version} завантажено не повністю. Перевір інтернет і запусти її ще раз."
+    )]
     NotInstalled { version: String, host: String },
     #[error("Версії {0} немає у списку Mojang.")]
     UnknownVersion(String),
@@ -20,10 +22,7 @@ pub enum Error {
     #[error("Небезпечний шлях у даних завантаження: {0}")]
     UnsafePath(String),
     #[error("Не вдалося прочитати {what}: {source}")]
-    Parse {
-        what: String,
-        source: serde_json::Error,
-    },
+    Parse { what: String, source: serde_json::Error },
     #[error("Для цієї системи Mojang не надає Java ({component}). Вкажи шлях до Java {major} у налаштуваннях.")]
     NoJavaRuntime { component: String, major: u32 },
     #[error("Не вдалося запустити Java за шляхом «{path}»: {reason}")]
@@ -32,19 +31,24 @@ pub enum Error {
     JavaVersion { found: u32, need: u32 },
     #[error("Вказана Java має архітектуру {found}, а для цієї версії гри потрібна {need}. Очисть поле, щоб лаунчер підібрав Java сам.")]
     JavaArch { found: String, need: String },
-    #[error(
-        "Ця версія гри потребує Rosetta 2. Встанови її командою: softwareupdate --install-rosetta"
-    )]
+    #[error("Ця версія гри потребує Rosetta 2. Встанови її командою: softwareupdate --install-rosetta")]
     RosettaMissing,
     #[error("Помилка доступу до «{path}»: {source}")]
-    Io {
-        path: PathBuf,
-        source: std::io::Error,
-    },
+    Io { path: PathBuf, source: std::io::Error },
     #[error("Пошкоджений архів «{0}». Запусти перевірку файлів.")]
     Archive(String),
     #[error("Помилка бази налаштувань: {0}")]
     Database(#[from] rusqlite::Error),
+    #[error("{0}")]
+    Auth(String),
+    #[error("Неправильний логін або пароль ely.by.")]
+    BadCredentials,
+    #[error("Потрібен код двофакторного захисту.")]
+    TwoFactorRequired,
+    #[error("Сесія ely.by закінчилася. Увійди ще раз.")]
+    SessionExpired,
+    #[error("Системне сховище паролів недоступне: {0}")]
+    Secrets(String),
     #[error("{0}")]
     Other(String),
 }

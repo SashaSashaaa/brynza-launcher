@@ -1,12 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import type { Phase } from "../App";
-import type { Progress, Settings, Version } from "../api";
+import { api, type Profile, type Progress, type Provider, type Settings, type Version } from "../api";
+import { ElyLogin } from "./ElyLogin";
 import { formatDate, kindLabel, megabytes, nicknameError, percent } from "../lib";
 import { drawScene, SCENE_H, SCENE_W } from "../scene";
 
 interface Props {
   settings: Settings;
   change: (patch: Partial<Settings>) => void;
+  ely: Profile | null;
+  setEly: (p: Profile | null) => void;
+  onError: (e: unknown) => void;
   versionId: string | null;
   version: Version | null;
   listError: string | null;
@@ -20,18 +24,27 @@ interface Props {
   onPickVersion: () => void;
 }
 
-const ACCESS: [boolean, string, string][] = [
-  [true, "Одиночна гра", "Після першого завантаження працює без інтернету"],
-  [true, "Гра в локальній мережі", "Світ має відкрити гравець, який теж увійшов офлайн"],
-  [true, "Сервери з online-mode=false", "Нік там не захищений: на серверах без AuthMe ним може зайти будь-хто"],
-  [false, "Офіційні сервери та Realms", "Потрібен вхід через Microsoft — він з'явиться пізніше"],
-  [false, "Власний скін", "Щоб побачити свій скін в одиночній грі, потрібен мод CustomSkinLoader"],
-];
+const ACCESS: Record<Provider, [boolean, string, string][]> = {
+  offline: [
+    [true, "Одиночна гра", "Після першого завантаження працює без інтернету"],
+    [true, "Гра в локальній мережі", "Світ має відкрити гравець, який теж увійшов офлайн"],
+    [true, "Сервери з online-mode=false", "Нік там не захищений: на серверах без AuthMe ним може зайти будь-хто"],
+    [false, "Офіційні сервери та Realms", "Потрібен вхід через Microsoft — він з'явиться пізніше"],
+    [false, "Власний скін", "Щоб побачити свій скін в одиночній грі, потрібен мод CustomSkinLoader"],
+  ],
+  ely: [
+    [true, "Одиночна гра", "Якщо ely.by не відповідає, гра запуститься офлайн під тим самим ніком"],
+    [true, "Сервери ely.by", "Сервери, які приймають вхід через ely.by"],
+    [true, "Власний скін", "Скін із твого профілю ely.by. Плагіни серверів можуть його замінити"],
+    [false, "Офіційні сервери та Realms", "Вони приймають лише вхід через Microsoft"],
+  ],
+};
 
 export function Play(p: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [touched, setTouched] = useState(false);
-  const nickError = nicknameError(p.settings.nickname);
+  const isEly = p.settings.provider === "ely";
+  const nickError = isEly ? null : nicknameError(p.settings.nickname);
   const showNickError = nickError && (touched || p.settings.nickname !== "");
 
   useEffect(() => {
@@ -66,55 +79,93 @@ export function Play(p: Props) {
         </p>
       )}
 
-      <form
-        className="launch"
-        onSubmit={(e) => {
-          e.preventDefault();
-          setTouched(true);
-          if (!nickError && p.phase === "idle") p.onPlay();
-        }}
-      >
-        {p.phase === "working" ? (
-          <Loading progress={p.progress} onCancel={p.onCancel} />
-        ) : (
-          <>
-            <div className="field">
-              <label htmlFor="nick">Нік для офлайн-гри</label>
-              <input
-                id="nick"
-                value={p.settings.nickname}
-                placeholder="Steve_2026"
-                autoComplete="off"
-                autoCapitalize="off"
-                spellCheck={false}
-                maxLength={32}
-                disabled={p.phase === "running"}
-                aria-invalid={!!showNickError}
-                aria-describedby="nick-note"
-                onChange={(e) => p.change({ nickname: e.target.value })}
-                onBlur={() => setTouched(true)}
-              />
-              <span id="nick-note" className={showNickError ? "note bad" : "note"}>
-                {showNickError ? nickError : "За ніком гра розпізнає твій інвентар. Новий нік — новий гравець."}
-              </span>
-            </div>
-            {p.phase === "running" ? (
-              <button type="button" className="block stop" onClick={p.onStop}>
-                Зупинити гру
-              </button>
-            ) : (
-              <button type="submit" className="block play" disabled={!p.versionId}>
-                {p.version && !p.version.installed ? "Завантажити й грати" : "Грати"}
-              </button>
-            )}
-          </>
-        )}
-      </form>
+      {p.phase === "idle" && (
+        <div className="tabs" role="group" aria-label="Спосіб входу">
+          {(["offline", "ely"] as const).map((id) => (
+            <button key={id} aria-pressed={p.settings.provider === id} onClick={() => p.change({ provider: id })}>
+              {id === "ely" ? "ely.by" : "Офлайн"}
+            </button>
+          ))}
+        </div>
+      )}
+      {isEly && !p.ely && p.phase === "idle" ? (
+        <ElyLogin onLogin={p.setEly} />
+      ) : (
+        <form
+          className="launch"
+          onSubmit={(e) => {
+            e.preventDefault();
+            setTouched(true);
+            if (!nickError && p.phase === "idle") p.onPlay();
+          }}
+        >
+          {p.phase === "working" ? (
+            <Loading progress={p.progress} onCancel={p.onCancel} />
+          ) : (
+            <>
+              {isEly ? (
+                <div className="field">
+                  <span className="label">Акаунт ely.by</span>
+                  <strong className="who">{p.ely?.name}</strong>
+                  <span className="row note">
+                    <button
+                      type="button"
+                      className="link"
+                      onClick={() => void api.openSite("ely-skins").catch(p.onError)}
+                    >
+                      Змінити скін на ely.by
+                    </button>
+                    {p.phase === "idle" && (
+                      <button
+                        type="button"
+                        className="link"
+                        onClick={() => void api.elyLogout().then(() => p.setEly(null), p.onError)}
+                      >
+                        Вийти
+                      </button>
+                    )}
+                  </span>
+                </div>
+              ) : (
+                <div className="field">
+                  <label htmlFor="nick">Нік для офлайн-гри</label>
+                  <input
+                    id="nick"
+                    value={p.settings.nickname}
+                    placeholder="Steve_2026"
+                    autoComplete="off"
+                    autoCapitalize="off"
+                    spellCheck={false}
+                    maxLength={32}
+                    disabled={p.phase === "running"}
+                    aria-invalid={!!showNickError}
+                    aria-describedby="nick-note"
+                    onChange={(e) => p.change({ nickname: e.target.value })}
+                    onBlur={() => setTouched(true)}
+                  />
+                  <span id="nick-note" className={showNickError ? "note bad" : "note"}>
+                    {showNickError ? nickError : "За ніком гра розпізнає твій інвентар. Новий нік — новий гравець."}
+                  </span>
+                </div>
+              )}
+              {p.phase === "running" ? (
+                <button type="button" className="block stop" onClick={p.onStop}>
+                  Зупинити гру
+                </button>
+              ) : (
+                <button type="submit" className="block play" disabled={!p.versionId}>
+                  {p.version && !p.version.installed ? "Завантажити й грати" : "Грати"}
+                </button>
+              )}
+            </>
+          )}
+        </form>
+      )}
 
       <section className="access" aria-labelledby="access-title">
-        <h2 id="access-title">Що доступно в офлайн-режимі</h2>
+        <h2 id="access-title">Що доступно {isEly ? "з ely.by" : "в офлайн-режимі"}</h2>
         <ul>
-          {ACCESS.map(([ok, name, detail]) => (
+          {ACCESS[p.settings.provider].map(([ok, name, detail]) => (
             <li key={name} className={ok ? "yes" : "no"}>
               <span className="mark" aria-hidden />
               <strong>

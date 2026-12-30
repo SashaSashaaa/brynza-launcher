@@ -50,7 +50,9 @@ export function Versions({ list, error, retry, settings, change, selected, onSel
         </p>
       )}
       {!list && !error && <p className="empty">Завантажую список версій…</p>}
-      {list && found.length === 0 && <p className="empty">Нічого не знайдено. Спробуй інший номер або ввімкни інші типи.</p>}
+      {list && found.length === 0 && (
+        <p className="empty">Нічого не знайдено. Спробуй інший номер або ввімкни інші типи.</p>
+      )}
       <ul className="versions">
         {found.map((v) => (
           <li key={v.id}>

@@ -20,7 +20,7 @@ export function Notice({ onAccept }: { onAccept: () => void }) {
         <button className="block" onClick={onAccept}>
           Зрозуміло
         </button>
-        <button className="link" onClick={() => void api.openStore()}>
+        <button className="link" onClick={() => void api.openSite("minecraft")}>
           Відкрити сайт Minecraft
         </button>
       </div>

@@ -13,27 +13,27 @@ use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::sync::oneshot;
 
 /// Аргументи Java у порядку: JVM → головний клас → гра.
+/// `injector` передається лише для входу через ely.by.
 pub fn build_args(
     inst: &Installed,
     session: &Session,
     game_dir: &Path,
     libraries: &Path,
     memory_mb: u32,
+    injector: Option<&Path>,
 ) -> Vec<String> {
     let d = &inst.detail;
     let s = |p: &Path| p.to_string_lossy().into_owned();
     let sep = inst.target.classpath_separator();
-    let classpath = inst
-        .classpath
-        .iter()
-        .map(|p| s(p))
-        .collect::<Vec<_>>()
-        .join(sep);
+    let classpath = inst.classpath.iter().map(|p| s(p)).collect::<Vec<_>>().join(sep);
     let vars: HashMap<&str, String> = HashMap::from([
         ("auth_player_name", session.name.clone()),
         ("auth_uuid", session.uuid.replace('-', "")),
         ("auth_access_token", session.access_token.clone()),
-        ("auth_session", session.access_token.clone()),
+        (
+            "auth_session",
+            format!("token:{}:{}", session.access_token, session.uuid.replace('-', "")),
+        ),
         ("user_type", session.user_type.into()),
         ("user_properties", "{}".into()),
         ("version_name", d.id.clone()),
@@ -51,28 +51,21 @@ pub fn build_args(
     ]);
     let fill = |a: String| substitute(&a, &vars);
 
-    let mut out = vec![
-        format!("-Xms{}M", memory_mb.min(512)),
-        format!("-Xmx{memory_mb}M"),
-    ];
+    let mut out = vec![format!("-Xms{}M", memory_mb.min(512)), format!("-Xmx{memory_mb}M")];
+    if let Some(jar) = injector {
+        out.push(format!("-javaagent:{}=ely.by", s(jar)));
+    }
     match &d.arguments {
         Some(args) if !args.jvm.is_empty() => {
             out.extend(select_args(&args.jvm, &inst.target).into_iter().map(fill));
         }
         // Старий формат описує лише аргументи гри.
-        _ => out.extend(
-            [
-                "-Djava.library.path=${natives_directory}",
-                "-cp",
-                "${classpath}",
-            ]
-            .map(|a| fill(a.to_string())),
-        ),
+        _ => {
+            out.extend(["-Djava.library.path=${natives_directory}", "-cp", "${classpath}"].map(|a| fill(a.to_string())))
+        }
     }
-    if let (Some(path), Some(cfg)) = (
-        &inst.log_config,
-        d.logging.as_ref().and_then(|l| l.client.as_ref()),
-    ) {
+    out.extend(select_args(&d.extra.jvm, &inst.target).into_iter().map(fill));
+    if let (Some(path), Some(cfg)) = (&inst.log_config, d.logging.as_ref().and_then(|l| l.client.as_ref())) {
         // Ця конфігурація також закриває вразливість Log4Shell у 1.7–1.18.
         out.push(cfg.argument.replace("${path}", &s(path)));
     }
@@ -84,6 +77,7 @@ pub fn build_args(
         // Спершу ділимо, потім підставляємо: шляхи можуть містити пробіли.
         out.extend(line.split_whitespace().map(|a| fill(a.to_string())));
     }
+    out.extend(select_args(&d.extra.game, &inst.target).into_iter().map(fill));
     out
 }
 
@@ -134,8 +128,10 @@ pub fn spawn(
     java: &Path,
     args: &[String],
     game_dir: &Path,
+    secrets: Vec<String>,
     on_event: OnGameEvent,
 ) -> Result<GameHandle> {
+    let on_event = redacting(secrets, on_event);
     std::fs::create_dir_all(game_dir).map_err(Error::io(game_dir))?;
     let mut cmd = tokio::process::Command::new(java);
     cmd.args(args)
@@ -160,14 +156,8 @@ pub fn spawn(
             reason: e.to_string(),
         },
     })?;
-    let out = child
-        .stdout
-        .take()
-        .map(|p| tokio::spawn(pump(p, on_event.clone())));
-    let err = child
-        .stderr
-        .take()
-        .map(|p| tokio::spawn(pump(p, on_event.clone())));
+    let out = child.stdout.take().map(|p| tokio::spawn(pump(p, on_event.clone())));
+    let err = child.stderr.take().map(|p| tokio::spawn(pump(p, on_event.clone())));
     let (tx, rx) = oneshot::channel();
     tokio::spawn(async move {
         // Якщо відправника просто знищено, гра працює далі.
@@ -196,6 +186,23 @@ pub fn spawn(
         });
     });
     Ok(GameHandle { stop: Some(tx) })
+}
+
+/// Старі версії друкують токен у журнал («Session ID is token:…»), тож ховаємо його.
+fn redacting(secrets: Vec<String>, next: OnGameEvent) -> OnGameEvent {
+    // Короткі значення (офлайн-токен «0») не є таємницею.
+    let secrets: Vec<String> = secrets.into_iter().filter(|s| s.len() >= 8).collect();
+    Arc::new(move |event| {
+        next(match event {
+            GameEvent::Log(mut line) => {
+                for s in &secrets {
+                    line.text = line.text.replace(s, "<приховано>");
+                }
+                GameEvent::Log(line)
+            }
+            other => other,
+        })
+    })
 }
 
 async fn pump(pipe: impl AsyncRead + Unpin, on_event: OnGameEvent) {

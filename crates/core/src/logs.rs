@@ -102,10 +102,7 @@ mod tests {
         let e = p.feed("</log4j:Event>").unwrap();
         assert_eq!(e.level, "ERROR");
         assert_eq!(e.source, "net.minecraft.Main");
-        assert_eq!(
-            e.text,
-            "Щось <зламалося>\njava.lang.Error: x\n\tat a.b.C(D.java:1)"
-        );
+        assert_eq!(e.text, "Щось <зламалося>\njava.lang.Error: x\n\tat a.b.C(D.java:1)");
         assert_eq!(p.feed("[12:00:00] [main/WARN]: hi").unwrap().level, "WARN");
         assert_eq!(p.feed(""), None);
     }

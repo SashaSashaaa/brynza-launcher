@@ -14,6 +14,8 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 brynza-core = { path = "../crates/core" }
 serde.workspace = true
+serde_json.workspace = true
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust"] }
 tokio.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-opener = "2"

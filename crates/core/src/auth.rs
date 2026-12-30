@@ -22,8 +22,7 @@ impl std::fmt::Debug for Session {
 }
 
 pub fn validate_nickname(name: &str) -> Result<()> {
-    let ok = (3..=16).contains(&name.len())
-        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+    let ok = (3..=16).contains(&name.len()) && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
     if ok {
         Ok(())
     } else {
@@ -38,14 +37,13 @@ pub fn offline_uuid(name: &str) -> String {
     b[6] = (b[6] & 0x0f) | 0x30;
     b[8] = (b[8] & 0x3f) | 0x80;
     let h: String = b.iter().map(|x| format!("{x:02x}")).collect();
-    format!(
-        "{}-{}-{}-{}-{}",
-        &h[..8],
-        &h[8..12],
-        &h[12..16],
-        &h[16..20],
-        &h[20..]
-    )
+    format!("{}-{}-{}-{}-{}", &h[..8], &h[8..12], &h[12..16], &h[16..20], &h[20..])
+}
+
+pub fn random_token() -> String {
+    let mut b = [0u8; 16];
+    getrandom::fill(&mut b).expect("генератор випадкових чисел ОС");
+    b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
 pub fn offline_session(name: &str) -> Result<Session> {
@@ -65,10 +63,7 @@ mod tests {
     #[test]
     fn uuid_matches_vanilla_server() {
         // UUID.nameUUIDFromBytes("OfflinePlayer:Notch")
-        assert_eq!(
-            offline_uuid("Notch"),
-            "b50ad385-829d-3141-a216-7e7d7539ba7f"
-        );
+        assert_eq!(offline_uuid("Notch"), "b50ad385-829d-3141-a216-7e7d7539ba7f");
     }
 
     #[test]
@@ -76,15 +71,7 @@ mod tests {
         for ok in ["abc", "Taras_2026", "a234567890123456"] {
             assert!(validate_nickname(ok).is_ok(), "{ok}");
         }
-        for bad in [
-            "",
-            "ab",
-            "a2345678901234567",
-            "два слова",
-            "Тарас",
-            "a b c",
-            "x-y-z",
-        ] {
+        for bad in ["", "ab", "a2345678901234567", "два слова", "Тарас", "a b c", "x-y-z"] {
             assert!(validate_nickname(bad).is_err(), "{bad}");
         }
     }

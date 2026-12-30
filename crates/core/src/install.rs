@@ -1,7 +1,6 @@
-use crate::download::{
-    sha1_bytes, write_atomic, Check, Downloader, FileTask, OnProgress, Progress,
-};
+use crate::download::{sha1_bytes, write_atomic, Check, Downloader, FileTask, OnProgress, Progress};
 use crate::java;
+use crate::loaders::{self, Loader};
 use crate::paths::{safe_join, single_name, Paths};
 use crate::platform::Target;
 use crate::versions::{parse, AssetIndex, Manifest, ManifestEntry, RemoteFile, VersionDetail};
@@ -72,11 +71,15 @@ impl Installer {
     pub async fn install(
         &self,
         id: &str,
+        loader: Option<(Loader, &str)>,
+        game_dir: &Path,
         java_path: Option<&str>,
         check: Check,
         progress: &OnProgress,
     ) -> Result<Installed> {
-        let result = self.install_inner(id, java_path, check, progress).await;
+        let result = self
+            .install_inner(id, loader, game_dir, java_path, check, progress)
+            .await;
         match result {
             Err(Error::Network { host }) if !self.is_installed(id) => Err(Error::NotInstalled {
                 version: id.into(),
@@ -89,6 +92,8 @@ impl Installer {
     async fn install_inner(
         &self,
         id: &str,
+        loader: Option<(Loader, &str)>,
+        game_dir: &Path,
         java_path: Option<&str>,
         check: Check,
         progress: &OnProgress,
@@ -103,7 +108,15 @@ impl Installer {
             })
         };
         say("Перевіряю файли");
-        let detail = self.detail(id).await?;
+        let mut detail = self.detail(id).await?;
+        let prepared = match loader {
+            Some((l, v)) => {
+                let p = loaders::prepare(&self.paths, &self.downloader, l, id, v).await?;
+                p.overlay.apply(&mut detail);
+                Some(p)
+            }
+            None => None,
+        };
         let target = detail.game_target(&self.target);
         let libraries = self.paths.libraries();
         let assets_root = self.paths.assets();
@@ -118,7 +131,18 @@ impl Installer {
                 classpath.push(path);
             }
         }
-        classpath.push(jar);
+        classpath.push(jar.clone());
+        if let Some(p) = &prepared {
+            for lib in p.tool_libraries()? {
+                if let Some(f) = lib
+                    .downloads
+                    .and_then(|d| d.artifact)
+                    .filter(|f| !f.file.url.is_empty())
+                {
+                    game.push(task(&f.file, safe_join(&libraries, &f.path)?));
+                }
+            }
+        }
         let mut archives = Vec::new();
         for native in detail.native_archives(&target) {
             let path = safe_join(&libraries, &native.file.path)?;
@@ -138,8 +162,7 @@ impl Installer {
             .join(format!("{}.json", detail.asset_index.id));
         game.push(task(&detail.asset_index.file, index_path.clone()));
         let dl = &self.downloader;
-        dl.ensure("Гра та бібліотеки", game, check, progress)
-            .await?;
+        dl.ensure("Гра та бібліотеки", game, check, progress).await?;
 
         let index_bytes = std::fs::read(&index_path).map_err(Error::io(&index_path))?;
         let index: AssetIndex = parse("список ресурсів", &index_bytes)?;
@@ -154,8 +177,7 @@ impl Installer {
                 executable: false,
             });
         }
-        dl.ensure("Звуки й ресурси", objects, check, progress)
-            .await?;
+        dl.ensure("Звуки й ресурси", objects, check, progress).await?;
 
         let java = java::ensure(
             &self.paths,
@@ -169,12 +191,15 @@ impl Installer {
         )
         .await?;
 
+        if let Some(p) = &prepared {
+            p.process(&self.paths, &java, id, &jar, &target, progress).await?;
+        }
         say("Готую запуск");
         let natives = self.paths.natives(id, target.arch.label())?;
         std::fs::create_dir_all(&natives).map_err(Error::io(&natives))?;
         let mut legacy_assets = assets_root.join("virtual/legacy");
         if index.map_to_resources {
-            legacy_assets = self.paths.default_instance().join("resources");
+            legacy_assets = game_dir.join("resources");
         }
         {
             let natives = natives.clone();
@@ -276,10 +301,7 @@ pub fn extract_natives(jar: &Path, dest: &Path, exclude: &[String]) -> Result<()
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(|_| bad())?;
         let name = entry.name().to_string();
-        if entry.is_dir()
-            || name.starts_with("META-INF/")
-            || exclude.iter().any(|e| name.starts_with(e.as_str()))
-        {
+        if entry.is_dir() || name.starts_with("META-INF/") || exclude.iter().any(|e| name.starts_with(e.as_str())) {
             continue;
         }
         let out = safe_join(dest, &name)?;

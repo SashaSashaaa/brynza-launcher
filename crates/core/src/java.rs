@@ -7,7 +7,8 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
-pub const RUNTIME_INDEX_URL: &str = "https://piston-meta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json";
+pub const RUNTIME_INDEX_URL: &str =
+    "https://piston-meta.mojang.com/v1/products/java-runtime/2ec0cc96c44e5a76b9c8b7c39df7210883d12871/all.json";
 
 type RuntimeIndex = HashMap<String, HashMap<String, Vec<RuntimeEntry>>>;
 
@@ -124,10 +125,7 @@ async fn managed(
             RuntimeFile::Directory => {
                 std::fs::create_dir_all(&path).map_err(Error::io(&path))?;
             }
-            RuntimeFile::File {
-                executable,
-                downloads,
-            } => tasks.push(FileTask {
+            RuntimeFile::File { executable, downloads } => tasks.push(FileTask {
                 url: downloads.raw.url.clone(),
                 sha1: downloads.raw.sha1.clone(),
                 size: downloads.raw.size,
@@ -209,8 +207,7 @@ pub async fn probe(path: &Path) -> Result<JavaInfo> {
         .await
         .map_err(|_| broken("немає відповіді".into()))?
         .map_err(|e| broken(e.to_string()))?;
-    parse_properties(&String::from_utf8_lossy(&out.stderr))
-        .ok_or_else(|| broken("це не схоже на Java".into()))
+    parse_properties(&String::from_utf8_lossy(&out.stderr)).ok_or_else(|| broken("це не схоже на Java".into()))
 }
 
 fn parse_properties(text: &str) -> Option<JavaInfo> {
@@ -249,11 +246,7 @@ async fn find_system(need: u32, target: &Target) -> Option<PathBuf> {
 }
 
 fn candidates(os: Os) -> Vec<PathBuf> {
-    let exe = if os == Os::Windows {
-        "java.exe"
-    } else {
-        "java"
-    };
+    let exe = if os == Os::Windows { "java.exe" } else { "java" };
     let mut out = Vec::new();
     if let Some(home) = std::env::var_os("JAVA_HOME") {
         out.push(PathBuf::from(home).join("bin").join(exe));
@@ -264,10 +257,7 @@ fn candidates(os: Os) -> Vec<PathBuf> {
     let (roots, suffix): (&[&str], &str) = match os {
         Os::Macos => (&["/Library/Java/JavaVirtualMachines"], "Contents/Home/bin"),
         Os::Windows => (
-            &[
-                "C:\\Program Files\\Java",
-                "C:\\Program Files\\Eclipse Adoptium",
-            ],
+            &["C:\\Program Files\\Java", "C:\\Program Files\\Eclipse Adoptium"],
             "bin",
         ),
         Os::Linux => (&["/usr/lib/jvm"], "bin"),

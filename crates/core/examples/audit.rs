@@ -16,8 +16,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let inst = Installer::new(Paths::new(std::env::temp_dir().join("brynza-audit")))?;
     let (manifest, _) = inst.manifest().await?;
     let dl = Downloader::new()?;
-    let runtimes: serde_json::Value =
-        serde_json::from_slice(&dl.get_bytes(RUNTIME_INDEX_URL).await?)?;
+    let runtimes: serde_json::Value = serde_json::from_slice(&dl.get_bytes(RUNTIME_INDEX_URL).await?)?;
     let hosts = [
         (Os::Macos, Arch::Arm64),
         (Os::Macos, Arch::X64),
@@ -50,9 +49,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                     if !found.as_array().is_some_and(|a| !a.is_empty()) {
                         problems.push(format!("немає Java {} для {os:?}/{arch:?}", java.component));
                     }
-                    let http = d
-                        .classpath_libraries(&t)
-                        .any(|l| !l.file.url.starts_with("https://"));
+                    let http = d.classpath_libraries(&t).any(|l| !l.file.url.starts_with("https://"));
                     if http || !d.downloads.client.url.starts_with("https://") {
                         problems.push("посилання без https".into());
                     }

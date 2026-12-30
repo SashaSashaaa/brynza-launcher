@@ -1,12 +1,16 @@
+mod secrets;
+
 use brynza_core::{
     auth,
     download::{Check, OnProgress},
+    ely::{Ely, Profile, Ready, Tokens},
+    injector,
     install::Installer,
     launch::{self, GameEvent, GameHandle, OnGameEvent},
     logs::LogLine,
     paths::Paths,
     platform::{Arch, Os},
-    settings::{Settings, Store},
+    settings::{Provider, Settings, Store},
     versions::Latest,
     Error,
 };
@@ -17,8 +21,6 @@ use std::sync::{Arc, Mutex};
 use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::oneshot;
-
-const STORE_URL: &str = "https://www.minecraft.net/";
 
 struct App {
     installer: Installer,
@@ -39,6 +41,7 @@ fn text(e: Error) -> String {
 #[serde(rename_all = "camelCase")]
 struct Startup {
     settings: Settings,
+    ely: Option<Profile>,
     os: Os,
     arch: Arch,
     total_memory_mb: u64,
@@ -82,6 +85,7 @@ fn startup(app: State<'_, App>) -> CmdResult<Startup> {
     let mut sys = sysinfo::System::new();
     sys.refresh_memory();
     Ok(Startup {
+        ely: app.store.lock().unwrap().ely_profile().map_err(text)?,
         settings: app.store.lock().unwrap().load().map_err(text)?,
         os: app.installer.target.os,
         arch: app.installer.target.arch,
@@ -118,10 +122,7 @@ async fn list_versions(app: State<'_, App>) -> CmdResult<VersionList> {
 }
 
 /// Виконує роботу, яку можна скасувати кнопкою; одночасно лише одну.
-async fn cancellable<T>(
-    app: &App,
-    work: impl std::future::Future<Output = Result<T, Error>>,
-) -> CmdResult<Option<T>> {
+async fn cancellable<T>(app: &App, work: impl std::future::Future<Output = Result<T, Error>>) -> CmdResult<Option<T>> {
     let (tx, rx) = oneshot::channel();
     {
         let mut slot = app.task.lock().unwrap();
@@ -145,21 +146,105 @@ fn progress_sink(handle: &AppHandle) -> OnProgress {
     })
 }
 
+fn note(handle: &AppHandle, level: &str, text: String) {
+    let line = LogLine {
+        level: level.into(),
+        source: "Brynza Launcher".into(),
+        text,
+    };
+    let _ = handle.emit("game-log", line);
+}
+
+/// `true` — ely.by відповів і гру можна запускати з його авторизацією.
+async fn ely_session(app: &App) -> Result<(auth::Session, bool), Error> {
+    let profile = app.store.lock().unwrap().ely_profile()?;
+    let profile = profile.ok_or_else(|| Error::Auth("Спершу увійди в ely.by.".into()))?;
+    let key = format!("ely:{}", profile.uuid);
+    let tokens: Tokens = secrets::get(&key)?.ok_or(Error::SessionExpired)?;
+    match Ely::new(&app.installer.downloader).prepare(&profile, &tokens).await? {
+        Ready::Unreachable(s) => Ok((s, false)),
+        Ready::Online(s, fresh, new) => {
+            if new != tokens {
+                secrets::set(&key, &new)?;
+            }
+            if fresh != profile {
+                app.store.lock().unwrap().set_ely_profile(Some(&fresh))?;
+            }
+            Ok((s, true))
+        }
+    }
+}
+
+/// `None` — потрібен код двофакторного захисту.
+#[tauri::command]
+async fn ely_login(
+    app: State<'_, App>,
+    login: String,
+    password: String,
+    code: Option<String>,
+) -> CmdResult<Option<Profile>> {
+    let code = code.filter(|c| !c.trim().is_empty());
+    let client = auth::random_token();
+    let ely = Ely::new(&app.installer.downloader);
+    match ely.login(&login, &password, code.as_deref(), &client).await {
+        Err(Error::TwoFactorRequired) => Ok(None),
+        Err(e) => Err(text(e)),
+        Ok((profile, tokens)) => {
+            secrets::set(&format!("ely:{}", profile.uuid), &tokens).map_err(text)?;
+            app.store
+                .lock()
+                .unwrap()
+                .set_ely_profile(Some(&profile))
+                .map_err(text)?;
+            Ok(Some(profile))
+        }
+    }
+}
+
+#[tauri::command]
+async fn ely_logout(app: State<'_, App>) -> CmdResult<()> {
+    let profile = app.store.lock().unwrap().ely_profile().map_err(text)?;
+    if let Some(p) = profile {
+        let key = format!("ely:{}", p.uuid);
+        if let Ok(Some(tokens)) = secrets::get::<Tokens>(&key) {
+            let _ = Ely::new(&app.installer.downloader).logout(&tokens).await;
+        }
+        secrets::delete(&key).map_err(text)?;
+    }
+    app.store.lock().unwrap().set_ely_profile(None).map_err(text)
+}
+
 #[tauri::command]
 async fn play(handle: AppHandle, app: State<'_, App>, version_id: String) -> CmdResult<Outcome> {
     if app.running.load(SeqCst) {
         return Err("Гра вже запущена.".into());
     }
     let settings = app.store.lock().unwrap().load().map_err(text)?;
-    let session = auth::offline_session(&settings.nickname).map_err(text)?;
     let inst = &app.installer;
+    let mut jar = None;
+    let session = match settings.provider {
+        Provider::Offline => auth::offline_session(&settings.nickname).map_err(text)?,
+        Provider::Ely => match ely_session(&app).await.map_err(text)? {
+            (session, true) => {
+                jar = Some(
+                    injector::ensure(&inst.paths, &inst.downloader, injector::RELEASE_URL)
+                        .await
+                        .map_err(text)?,
+                );
+                session
+            }
+            (session, false) => {
+                note(
+                    &handle,
+                    "WARN",
+                    "ely.by недоступний: гра запускається офлайн, без скіна й серверів ely.by.".into(),
+                );
+                session
+            }
+        },
+    };
     let progress = progress_sink(&handle);
-    let install = inst.install(
-        &version_id,
-        settings.java_path.as_deref(),
-        Check::Quick,
-        &progress,
-    );
+    let install = inst.install(&version_id, settings.java_path.as_deref(), Check::Quick, &progress);
     let Some(ready) = cancellable(&app, install).await? else {
         return Ok(Outcome::Cancelled);
     };
@@ -171,6 +256,7 @@ async fn play(handle: AppHandle, app: State<'_, App>, version_id: String) -> Cmd
         &game_dir,
         &inst.paths.libraries(),
         settings.memory_mb,
+        jar.as_deref(),
     );
     if app.running.swap(true, SeqCst) {
         return Err("Гра вже запущена.".into());
@@ -200,7 +286,7 @@ async fn play(handle: AppHandle, app: State<'_, App>, version_id: String) -> Cmd
     // Подія виходу може прийти раніше, ніж повернеться команда,
     // тому про старт повідомляємо окремою подією до запуску.
     let _ = handle.emit("game-start", &version_id);
-    match launch::spawn(&ready.java, &args, &game_dir, events) {
+    match launch::spawn(&ready.java, &args, &game_dir, vec![session.access_token], events) {
         Ok(game) => {
             *app.game.lock().unwrap() = Some(game);
             Ok(Outcome::Done)
@@ -226,12 +312,9 @@ async fn verify(handle: AppHandle, app: State<'_, App>, version_id: String) -> C
     }
     let settings = app.store.lock().unwrap().load().map_err(text)?;
     let progress = progress_sink(&handle);
-    let work = app.installer.install(
-        &version_id,
-        settings.java_path.as_deref(),
-        Check::Full,
-        &progress,
-    );
+    let work = app
+        .installer
+        .install(&version_id, settings.java_path.as_deref(), Check::Full, &progress);
     Ok(match cancellable(&app, work).await? {
         Some(_) => Outcome::Done,
         None => Outcome::Cancelled,
@@ -263,11 +346,14 @@ fn open_game_folder(handle: AppHandle, app: State<'_, App>) -> CmdResult<()> {
 }
 
 #[tauri::command]
-fn open_store(handle: AppHandle) -> CmdResult<()> {
-    handle
-        .opener()
-        .open_url(STORE_URL, None::<&str>)
-        .map_err(|e| e.to_string())
+fn open_site(handle: AppHandle, site: String) -> CmdResult<()> {
+    let url = match site.as_str() {
+        "minecraft" => "https://www.minecraft.net/",
+        "ely-register" => "https://account.ely.by/register",
+        "ely-skins" => "https://ely.by/skins",
+        _ => return Err("Невідоме посилання.".into()),
+    };
+    handle.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
 pub fn run() {
@@ -298,7 +384,9 @@ pub fn run() {
             cancel,
             stop_game,
             open_game_folder,
-            open_store
+            open_site,
+            ely_login,
+            ely_logout
         ])
         .run(tauri::generate_context!())
         .expect("не вдалося запустити лаунчер");

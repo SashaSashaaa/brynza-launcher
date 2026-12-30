@@ -1,3 +1,4 @@
+use crate::ely::Profile;
 use crate::{Error, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -6,11 +7,21 @@ use std::path::Path;
 pub const MIN_MEMORY_MB: u32 = 1024;
 pub const MAX_MEMORY_MB: u32 = 32768;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Provider {
+    #[default]
+    Offline,
+    Ely,
+}
+
 /// Токенів тут немає й не буде: вони зберігатимуться лише в системному сховищі.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
+    pub provider: Provider,
     pub nickname: String,
+    pub instance_id: Option<String>,
     pub version_id: Option<String>,
     pub memory_mb: u32,
     pub java_path: Option<String>,
@@ -22,7 +33,9 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            provider: Provider::Offline,
             nickname: String::new(),
+            instance_id: None,
             version_id: None,
             memory_mb: 2048,
             java_path: None,
@@ -34,7 +47,7 @@ impl Default for Settings {
 }
 
 pub struct Store {
-    db: Connection,
+    pub(crate) db: Connection,
 }
 
 impl Store {
@@ -56,38 +69,68 @@ impl Store {
                  COMMIT;",
             )?;
         }
+        if version < 2 {
+            db.execute_batch(
+                "BEGIN;
+                 CREATE TABLE instances (id TEXT PRIMARY KEY, name TEXT NOT NULL, version_id TEXT NOT NULL,
+                   loader TEXT, loader_version TEXT, memory_mb INTEGER, last_played INTEGER);
+                 CREATE TABLE content (instance_id TEXT NOT NULL, project_id TEXT NOT NULL, version_id TEXT NOT NULL,
+                   title TEXT NOT NULL, kind TEXT NOT NULL, file TEXT NOT NULL, sha1 TEXT NOT NULL,
+                   PRIMARY KEY (instance_id, project_id));
+                 CREATE TABLE skins (id TEXT PRIMARY KEY, name TEXT NOT NULL, tags TEXT NOT NULL DEFAULT '',
+                   slim INTEGER NOT NULL, source TEXT NOT NULL, created INTEGER NOT NULL);
+                 PRAGMA user_version = 2;
+                 COMMIT;",
+            )?;
+        }
         Ok(Store { db })
     }
 
     pub fn load(&self) -> Result<Settings> {
         let raw: Option<String> = self
             .db
-            .query_row("SELECT value FROM settings WHERE key = 'app'", [], |r| {
-                r.get(0)
-            })
+            .query_row("SELECT value FROM settings WHERE key = 'app'", [], |r| r.get(0))
             .optional()?;
-        Ok(raw
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default())
+        Ok(raw.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default())
+    }
+
+    pub fn ely_profile(&self) -> Result<Option<Profile>> {
+        let raw: Option<String> = self
+            .db
+            .query_row("SELECT value FROM settings WHERE key = 'ely'", [], |r| r.get(0))
+            .optional()?;
+        Ok(raw.and_then(|s| serde_json::from_str(&s).ok()))
+    }
+
+    pub fn set_ely_profile(&self, profile: Option<&Profile>) -> Result<()> {
+        match profile {
+            Some(p) => self.put("ely", p),
+            None => {
+                self.db.execute("DELETE FROM settings WHERE key = 'ely'", [])?;
+                Ok(())
+            }
+        }
+    }
+
+    fn put(&self, key: &str, value: &impl Serialize) -> Result<()> {
+        let raw = serde_json::to_string(value).map_err(|source| Error::Parse {
+            what: "налаштування".into(),
+            source,
+        })?;
+        self.db.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, raw],
+        )?;
+        Ok(())
     }
 
     pub fn save(&self, settings: &Settings) -> Result<Settings> {
         let mut s = settings.clone();
         s.nickname = s.nickname.trim().to_string();
         s.memory_mb = s.memory_mb.clamp(MIN_MEMORY_MB, MAX_MEMORY_MB);
-        s.java_path = s
-            .java_path
-            .map(|p| p.trim().to_string())
-            .filter(|p| !p.is_empty());
-        let raw = serde_json::to_string(&s).map_err(|source| Error::Parse {
-            what: "налаштування".into(),
-            source,
-        })?;
-        self.db.execute(
-            "INSERT INTO settings (key, value) VALUES ('app', ?1)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            params![raw],
-        )?;
+        s.java_path = s.java_path.map(|p| p.trim().to_string()).filter(|p| !p.is_empty());
+        self.put("app", &s)?;
         Ok(s)
     }
 }
