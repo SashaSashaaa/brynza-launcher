@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Інтерфейс викликає лише власні команди лаунчера й слухає події",
+  "windows": ["main"],
+  "permissions": ["core:event:default"]
+}
