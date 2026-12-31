@@ -27,7 +27,7 @@ Windows і Linux: спершу [залежності Tauri](https://v2.tauri.app
 | 2. ely.by та authlib-injector | Написано; вхід справжнім акаунтом не перевірено |
 | 3. Вхід через Microsoft | Написано; потрібні `BRYNZA_MS_CLIENT_ID` і схвалення: https://aka.ms/mce-reviewappid |
 | 4. Профілі та Java | Готово |
-| 5. Fabric і Modrinth | Готово |
+| 5. Fabric і Modrinth | Готово: черга встановлення, категорії, іконки |
 | 6. Бібліотека скінів | Готово; на ely.by скін завантажується вручну, бо публічного API немає |
 | 7. Редактор скінів і 3D-перегляд | Готово |
 | 8. Forge, NeoForge, Quilt, збірки .mrpack | Готово |

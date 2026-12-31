@@ -32,13 +32,22 @@ async fn mod_with_dependencies_update_and_pack_roundtrip() {
     };
     store.put_instance(&inst).unwrap();
     let dir = paths.instance("a").unwrap();
-    let found = search(&dl, Kind::Mod, "mod menu", Some(&inst), 0).await.unwrap();
+    let found = search(&dl, Kind::Mod, "mod menu", &[], Some(&inst), 0).await.unwrap();
     let hit = found.hits.iter().find(|h| h.title == "Mod Menu").unwrap();
     let items = plan(&dl, &inst, &HashSet::new(), &hit.project_id, Kind::Mod)
         .await
         .unwrap();
     println!("{:?}", items.iter().map(|i| &i.title).collect::<Vec<_>>());
     assert!(items.iter().any(|i| i.title == "Fabric API"));
+    let light = search(&dl, Kind::Mod, "", &["optimization".into()], Some(&inst), 0)
+        .await
+        .unwrap();
+    assert!(light.total > 0 && light.total < search(&dl, Kind::Mod, "", &[], Some(&inst), 0).await.unwrap().total);
+    assert!(items.iter().all(|i| i.icon.is_some()));
+    assert_eq!(
+        icons(&dl, &[items[0].project_id.clone()]).await.unwrap()[0].1,
+        items[0].icon.clone().unwrap()
+    );
     fetch(&dl, &dir, &items, &quiet()).await.unwrap();
     store.put_content(&dir, "a", &items).unwrap();
     let list = store.content(&dir, "a").unwrap();
@@ -92,7 +101,7 @@ async fn shaders_and_resourcepacks_and_skin_mod() {
         last_played: None,
     };
     for kind in [Kind::Shader, Kind::Resourcepack, Kind::Modpack] {
-        assert!(!search(&dl, kind, "", Some(&i), 0).await.unwrap().hits.is_empty());
+        assert!(!search(&dl, kind, "", &[], Some(&i), 0).await.unwrap().hits.is_empty());
     }
     for (l, v) in [
         (Loader::Fabric, "1.21.1"),

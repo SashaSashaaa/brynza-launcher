@@ -102,3 +102,61 @@ export function InstancePicker() {
     </select>
   );
 }
+
+export function Icon({ url, size = 44 }: { url: string | null; size?: number }) {
+  const [broken, setBroken] = useState<string | null>(null);
+  return url && broken !== url ? (
+    <img className="icon" src={url} width={size} height={size} alt="" loading="lazy" onError={() => setBroken(url)} />
+  ) : (
+    <svg className="icon" width={size} height={size} viewBox="0 0 12 12" shapeRendering="crispEdges" aria-hidden>
+      <path d="M3 3h6v1H3zM3 4h1v5H3zM8 4h1v5H8zM4 8h4v1H4zM5 5h2v2H5z" />
+    </svg>
+  );
+}
+
+const GLYPHS = {
+  get: "M4 0h2v4h2v1H7v1H6v1H4V6H3V5H2V4h2zM1 8h8v2H1z",
+  ok: "M8 1h2v2H9v1H8v1H7v1H6v1H5v1H3V7H2V6H1V4h2v1h1v1h1V5h1V4h1V3h1z",
+  retry: "M3 1h4v1H3zM7 2h1V0h2v5H5V3h2zM2 2h1v1H2zM1 3h1v4H1zM2 7h1v1H2zM3 8h4v1H3zM7 7h1v1H7z",
+  wait: "M2 0h6v2H7v2H6v2h1v2h1v2H2V8h1V6h1V4H3V2H2z",
+};
+
+/** Кнопка встановлення; ширина стала, тож рядок не стрибає між станами. */
+export function GetButton({
+  state,
+  pct,
+  title,
+  disabled,
+  onGet,
+  onCancel,
+}: {
+  state: "get" | "ok" | "retry" | "wait" | "run";
+  pct?: number | null;
+  title: string;
+  disabled?: boolean;
+  onGet: () => void;
+  onCancel?: () => void;
+}) {
+  const active = state === "wait" || state === "run";
+  const text = { get: "Установити", ok: "Установлено", retry: "Повторити", wait: "У черзі", run: `${pct ?? 0}%` }[
+    state
+  ];
+  return (
+    <button
+      type="button"
+      className={`get ${state}`}
+      disabled={disabled || state === "ok"}
+      aria-label={`${title}: ${active ? `${text}, скасувати` : text}`}
+      title={active ? "Скасувати" : undefined}
+      onClick={active ? onCancel : onGet}
+    >
+      {state === "run" && <i style={{ width: `${pct ?? 0}%` }} />}
+      {state !== "run" && (
+        <svg width="14" height="14" viewBox="0 0 10 10" shapeRendering="crispEdges" aria-hidden>
+          <path d={GLYPHS[state]} />
+        </svg>
+      )}
+      <span>{text}</span>
+    </button>
+  );
+}

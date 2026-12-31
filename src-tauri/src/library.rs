@@ -75,35 +75,72 @@ pub fn content_list(app: State<'_, App>, id: String) -> CmdResult<Vec<Entry>> {
     entries(&app, &id)
 }
 
+/// Дозавантажує іконки, яких бракує в базі; `true` — список змінився.
+#[tauri::command]
+pub async fn content_icons(app: State<'_, App>, id: String) -> CmdResult<bool> {
+    let ids: Vec<String> = entries(&app, &id)?
+        .into_iter()
+        .filter(|e| e.icon_url.is_none())
+        .filter_map(|e| e.project_id)
+        .collect();
+    let icons = content::icons(&app.installer.downloader, &ids).await.map_err(text)?;
+    app.store.lock().unwrap().set_icons(&icons).map_err(text)?;
+    Ok(!icons.is_empty())
+}
+
 #[tauri::command]
 pub async fn content_search(
     app: State<'_, App>,
     id: Option<String>,
     kind: Kind,
     query: String,
+    categories: Vec<String>,
     offset: u32,
 ) -> CmdResult<Found> {
     let inst = id
         .map(|i| app.store.lock().unwrap().instance(&i))
         .transpose()
         .map_err(text)?;
-    content::search(&app.installer.downloader, kind, &query, inst.as_ref(), offset)
-        .await
-        .map_err(text)
+    content::search(
+        &app.installer.downloader,
+        kind,
+        &query,
+        &categories,
+        inst.as_ref(),
+        offset,
+    )
+    .await
+    .map_err(text)
 }
 
-async fn install(handle: &AppHandle, app: &App, inst: &Instance, project: &str, kind: Kind) -> CmdResult<Outcome> {
+async fn install(
+    handle: &AppHandle,
+    app: &App,
+    inst: &Instance,
+    project: &str,
+    kind: Kind,
+    queued: bool,
+) -> CmdResult<Outcome> {
+    let (task, event) = if queued {
+        (&app.queue, "queue-progress")
+    } else {
+        (&app.task, "progress")
+    };
     let have: HashSet<String> = entries(app, &inst.id)?
         .into_iter()
         .filter_map(|e| e.project_id)
         .collect();
-    let (d, dl, progress) = (dir(app, &inst.id)?, &app.installer.downloader, progress_sink(handle));
+    let (d, dl, progress) = (
+        dir(app, &inst.id)?,
+        &app.installer.downloader,
+        progress_sink(handle, event),
+    );
     let work = async {
         let items = content::plan(dl, inst, &have, project, kind).await?;
         content::fetch(dl, &d, &items, &progress).await?;
         Ok(items)
     };
-    finish(app, inst, cancellable(app, work).await?)
+    finish(app, inst, cancellable(task, work).await?)
 }
 
 fn finish(app: &App, inst: &Instance, items: Option<Vec<Item>>) -> CmdResult<Outcome> {
@@ -127,7 +164,7 @@ pub async fn content_install(
     kind: Kind,
 ) -> CmdResult<Outcome> {
     let inst = app.store.lock().unwrap().instance(&id).map_err(text)?;
-    install(&handle, &app, &inst, &project, kind).await
+    install(&handle, &app, &inst, &project, kind, true).await
 }
 
 #[tauri::command]
@@ -147,14 +184,14 @@ pub async fn content_update_all(handle: AppHandle, app: State<'_, App>, id: Stri
         entries(&app, &id)?,
         dir(&app, &id)?,
         &app.installer.downloader,
-        progress_sink(&handle),
+        progress_sink(&handle, "queue-progress"),
     );
     let work = async {
         let items = content::updates(dl, &inst, &list).await?;
         content::fetch(dl, &d, &items, &progress).await?;
         Ok(items)
     };
-    let done = cancellable(&app, work).await?;
+    let done = cancellable(&app.queue, work).await?;
     finish(&app, &inst, done)
 }
 
@@ -193,7 +230,11 @@ pub async fn pack_import(
     app: State<'_, App>,
     project: Option<String>,
 ) -> CmdResult<Option<Instance>> {
-    let (dl, paths, progress) = (&app.installer.downloader, &app.installer.paths, progress_sink(&handle));
+    let (dl, paths, progress) = (
+        &app.installer.downloader,
+        &app.installer.paths,
+        progress_sink(&handle, "progress"),
+    );
     let picked = match &project {
         Some(_) => None,
         None => {
@@ -216,7 +257,7 @@ pub async fn pack_import(
         };
         content::import_pack(paths, dl, bytes, &progress).await
     };
-    let Some((inst, items)) = cancellable(&app, work).await? else {
+    let Some((inst, items)) = cancellable(&app.task, work).await? else {
         return Ok(None);
     };
     app.store.lock().unwrap().put_instance(&inst).map_err(text)?;
@@ -481,7 +522,7 @@ pub async fn skin_apply(handle: AppHandle, app: State<'_, App>, id: String, inst
                 return Err("Щоб побачити свій скін в одиночній грі, потрібен мод CustomSkinLoader. Вибери профіль із Fabric, Quilt, Forge або NeoForge.".into());
             }
             if !skins::has_loader_mod(&entries(&app, &inst.id)?) {
-                install(&handle, &app, &inst, content::CUSTOM_SKIN_LOADER, Kind::Mod).await?;
+                install(&handle, &app, &inst, content::CUSTOM_SKIN_LOADER, Kind::Mod, false).await?;
             }
             settings.skin_id = Some(id);
             app.store.lock().unwrap().save(&settings).map_err(text)?;

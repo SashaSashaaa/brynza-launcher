@@ -101,8 +101,8 @@ impl Store {
         }
         self.put_instance(&copy)?;
         self.db.execute(
-            "INSERT INTO content (instance_id, project_id, version_id, title, kind, file, sha1)
-             SELECT ?1, project_id, version_id, title, kind, file, sha1 FROM content WHERE instance_id = ?2",
+            "INSERT INTO content (instance_id, project_id, version_id, title, kind, file, sha1, icon)
+             SELECT ?1, project_id, version_id, title, kind, file, sha1, icon FROM content WHERE instance_id = ?2",
             [&copy.id, id],
         )?;
         Ok(copy)

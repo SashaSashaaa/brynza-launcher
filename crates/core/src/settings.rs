@@ -96,6 +96,14 @@ impl Store {
                  COMMIT;",
             )?;
         }
+        if version < 3 {
+            db.execute_batch(
+                "BEGIN;
+                 ALTER TABLE content ADD COLUMN icon TEXT;
+                 PRAGMA user_version = 3;
+                 COMMIT;",
+            )?;
+        }
         Ok(Store { db })
     }
 

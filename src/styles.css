@@ -613,8 +613,7 @@ select {
 .rows .off .grow {
   opacity: 0.55;
 }
-.rows img,
-.noicon {
+.rows .icon {
   width: 44px;
   height: 44px;
   background: var(--raised);
@@ -783,4 +782,250 @@ select {
 }
 .split aside .ghost {
   padding: 6px 11px;
+}
+
+.toast {
+  position: fixed;
+  z-index: 5;
+  left: 224px;
+  right: 28px;
+  bottom: 20px;
+  margin: 0;
+  border: 2px solid var(--line);
+  border-left: 4px solid var(--moss);
+}
+.nav {
+  display: flex;
+  justify-content: space-between;
+}
+.nav-load {
+  color: var(--lamp);
+  font-variant-numeric: tabular-nums;
+}
+.head.fixed {
+  flex: none;
+  flex-wrap: nowrap;
+  height: 48px;
+  margin-bottom: 4px;
+}
+.head.fixed select {
+  flex: 0 1 auto;
+  min-width: 110px;
+  max-width: 200px;
+  text-overflow: ellipsis;
+}
+
+.icon {
+  flex: none;
+  object-fit: cover;
+  background: var(--raised);
+}
+svg.icon {
+  fill: var(--muted);
+}
+.dl {
+  position: relative;
+  flex: 0 1 380px;
+  min-width: 0;
+  background: var(--raised);
+}
+.dl-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 42px;
+  padding: 3px 12px 3px 3px;
+  text-align: left;
+  background: none;
+  border: 0;
+}
+.dl-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+.dl-text > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dl-text strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+}
+.dl-text .bad {
+  color: var(--bad);
+  white-space: normal;
+}
+.dl-pct {
+  font: 400 21px/1 var(--pixel);
+  color: var(--lamp);
+}
+.dl-bar {
+  height: 6px;
+  background: var(--line);
+}
+.dl-bar i {
+  display: block;
+  height: 100%;
+  background: var(--lamp);
+  box-shadow: inset 0 -2px 0 var(--lamp-dark);
+}
+.dl-bar i.wait {
+  animation: wait 1.2s steps(4) infinite alternate;
+}
+.dl-list {
+  position: absolute;
+  z-index: 4;
+  top: 100%;
+  left: 0;
+  right: 0;
+  background: var(--raised);
+  border: 2px solid var(--line);
+}
+.dl-list ul {
+  max-height: 300px;
+  overflow-y: auto;
+}
+.dl-list li,
+.dl-list footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  font-size: 13px;
+  border-bottom: 1px solid var(--line);
+}
+.dl-list footer {
+  justify-content: space-between;
+  border: 0;
+}
+/* Нульова висота: смуга лягає поверх списку й нічого не зсуває. */
+.dl-dock {
+  position: sticky;
+  z-index: 3;
+  top: -24px;
+  height: 0;
+  margin: 0 -28px;
+}
+.dl.slim {
+  top: 0;
+  box-shadow: 0 4px 0 rgb(12 11 16 / 0.45);
+}
+.slim .dl-main {
+  height: 32px;
+  padding: 3px 28px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 14px;
+}
+.chips button {
+  padding: 4px 11px;
+  font-size: 14px;
+  background: var(--raised);
+  border: 2px solid transparent;
+  color: var(--muted);
+}
+.chips button:hover {
+  color: var(--ink);
+}
+.chips [aria-pressed="true"] {
+  color: var(--ink);
+  border-color: var(--lamp);
+}
+.chips b {
+  font-weight: 400;
+  color: var(--lamp);
+}
+.chips .chips-more {
+  background: none;
+  color: var(--lamp);
+}
+.group {
+  margin-bottom: 30px;
+}
+.group h2 {
+  margin-bottom: 8px;
+  font: 400 24px/1.2 var(--pixel);
+}
+.group h2 span {
+  margin-left: 6px;
+  color: var(--lamp);
+}
+
+.get {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 142px;
+  height: 38px;
+  padding: 0 8px 3px;
+  overflow: hidden;
+  background: var(--lamp);
+  border: 0;
+  color: #241505;
+  font-size: 14px;
+  font-weight: 600;
+  box-shadow:
+    inset 0 2px 0 #ffd08a,
+    inset 0 -4px 0 var(--lamp-dark);
+}
+.get svg {
+  fill: currentColor;
+}
+.get:hover:not(:disabled) {
+  background: #ffb95c;
+}
+.get:active:not(:disabled) {
+  padding: 3px 8px 0;
+  box-shadow: inset 0 3px 0 var(--lamp-dark);
+}
+.get:disabled {
+  opacity: 0.45;
+}
+.get.ok {
+  opacity: 1;
+  background: none;
+  box-shadow: none;
+  color: var(--moss);
+}
+.get.wait,
+.get.run,
+.get.wait:hover:not(:disabled),
+.get.run:hover:not(:disabled) {
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: inset 0 0 0 2px var(--line);
+}
+.get.wait {
+  color: var(--muted);
+}
+.get.retry {
+  background: var(--bad);
+  box-shadow:
+    inset 0 2px 0 #ffc4ba,
+    inset 0 -4px 0 #a8483a;
+}
+.get i {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 6px;
+  background: var(--lamp);
+}
+@media (prefers-reduced-motion: reduce) {
+  .dl-bar i.wait {
+    animation: none;
+  }
 }

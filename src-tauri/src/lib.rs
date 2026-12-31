@@ -25,11 +25,15 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use tauri_plugin_opener::OpenerExt;
 use tokio::sync::oneshot;
 
+type Task = Mutex<Option<oneshot::Sender<()>>>;
+
 struct App {
     installer: Installer,
     store: Mutex<Store>,
     /// Скасування поточного встановлення або перевірки.
-    task: Mutex<Option<oneshot::Sender<()>>>,
+    task: Task,
+    /// Скасування поточного елемента черги модів.
+    queue: Task,
     running: Arc<AtomicBool>,
     game: Mutex<Option<GameHandle>>,
     device: Mutex<Option<DeviceCode>>,
@@ -138,10 +142,13 @@ async fn list_versions(app: State<'_, App>) -> CmdResult<VersionList> {
 }
 
 /// Виконує роботу, яку можна скасувати кнопкою; одночасно лише одну.
-async fn cancellable<T>(app: &App, work: impl std::future::Future<Output = Result<T, Error>>) -> CmdResult<Option<T>> {
+async fn cancellable<T>(
+    task: &Task,
+    work: impl std::future::Future<Output = Result<T, Error>>,
+) -> CmdResult<Option<T>> {
     let (tx, rx) = oneshot::channel();
     {
-        let mut slot = app.task.lock().unwrap();
+        let mut slot = task.lock().unwrap();
         if slot.is_some() {
             return Err("Зачекай, поки завершиться поточне завантаження.".into());
         }
@@ -151,14 +158,14 @@ async fn cancellable<T>(app: &App, work: impl std::future::Future<Output = Resul
         r = work => r.map(Some).map_err(text),
         _ = rx => Ok(None),
     };
-    *app.task.lock().unwrap() = None;
+    *task.lock().unwrap() = None;
     result
 }
 
-fn progress_sink(handle: &AppHandle) -> OnProgress {
+fn progress_sink(handle: &AppHandle, event: &'static str) -> OnProgress {
     let handle = handle.clone();
     Arc::new(move |p| {
-        let _ = handle.emit("progress", p);
+        let _ = handle.emit(event, p);
     })
 }
 
@@ -227,7 +234,7 @@ async fn ms_start(app: State<'_, App>) -> CmdResult<DeviceCode> {
 async fn ms_wait(app: State<'_, App>) -> CmdResult<Option<Profile>> {
     let code = app.device.lock().unwrap().take().ok_or("Почни вхід ще раз.")?;
     let ms = Microsoft::new(&app.installer.downloader).map_err(text)?;
-    let Some((profile, tokens)) = cancellable(&app, ms.wait(&code)).await? else {
+    let Some((profile, tokens)) = cancellable(&app.task, ms.wait(&code)).await? else {
         return Ok(None);
     };
     secrets::set(&format!("microsoft:{}", profile.uuid), &tokens).map_err(text)?;
@@ -336,7 +343,7 @@ async fn play(handle: AppHandle, app: State<'_, App>, instance_id: String) -> Cm
             }
         },
     };
-    let progress = progress_sink(&handle);
+    let progress = progress_sink(&handle, "progress");
     let install = inst.install(
         &version_id,
         profile.loader.zip(profile.loader_version.as_deref()),
@@ -345,7 +352,7 @@ async fn play(handle: AppHandle, app: State<'_, App>, instance_id: String) -> Cm
         Check::Quick,
         &progress,
     );
-    let Some(ready) = cancellable(&app, install).await? else {
+    let Some(ready) = cancellable(&app.task, install).await? else {
         return Ok(Outcome::Cancelled);
     };
 
@@ -423,7 +430,7 @@ async fn verify(handle: AppHandle, app: State<'_, App>, instance_id: String) -> 
     let profile = app.store.lock().unwrap().instance(&instance_id).map_err(text)?;
     let version_id = profile.version_id.clone();
     let game_dir = app.installer.paths.instance(&instance_id).map_err(text)?;
-    let progress = progress_sink(&handle);
+    let progress = progress_sink(&handle, "progress");
     let work = app.installer.install(
         &version_id,
         profile.loader.zip(profile.loader_version.as_deref()),
@@ -432,15 +439,16 @@ async fn verify(handle: AppHandle, app: State<'_, App>, instance_id: String) -> 
         Check::Full,
         &progress,
     );
-    Ok(match cancellable(&app, work).await? {
+    Ok(match cancellable(&app.task, work).await? {
         Some(_) => Outcome::Done,
         None => Outcome::Cancelled,
     })
 }
 
 #[tauri::command]
-fn cancel(app: State<'_, App>) {
-    if let Some(tx) = app.task.lock().unwrap().take() {
+fn cancel(app: State<'_, App>, queue: bool) {
+    let task = if queue { &app.queue } else { &app.task };
+    if let Some(tx) = task.lock().unwrap().take() {
         let _ = tx.send(());
     }
 }
@@ -490,6 +498,7 @@ pub fn run() {
                 store: Mutex::new(Store::open(&paths.database())?),
                 installer: Installer::new(paths)?,
                 task: Mutex::new(None),
+                queue: Mutex::new(None),
                 running: Arc::new(AtomicBool::new(false)),
                 game: Mutex::new(None),
                 device: Mutex::new(None),
@@ -518,6 +527,7 @@ pub fn run() {
             library::loader_versions,
             library::content_list,
             library::content_search,
+            library::content_icons,
             library::content_install,
             library::content_updates,
             library::content_update_all,

@@ -1,25 +1,58 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type Entry, type Hit, type Kind } from "../api";
+import { CATEGORIES } from "../categories";
 import { useApp } from "../ctx";
-import { compact, errorText } from "../lib";
-import { Confirm, InstancePicker, Loading, Tabs } from "./ui";
+import { compact, errorText, percent } from "../lib";
+import { useQueue } from "../queue";
+import { Downloads } from "./Downloads";
+import { Confirm, GetButton, Icon, InstancePicker, Tabs } from "./ui";
 
-type Tab = "installed" | Exclude<Kind, "modpack">;
-const NAMES = { mod: "Мод", resourcepack: "Ресурси", shader: "Шейдер", modpack: "Модпак" };
+type Installed = Exclude<Kind, "modpack">;
+type Tab = "installed" | Installed;
+const GROUPS: [Installed, string][] = [
+  ["mod", "Моди"],
+  ["resourcepack", "Ресурспаки"],
+  ["shader", "Шейдери"],
+];
+const FEW = 7;
 
 export function Mods() {
-  const { inst, phase, work, act } = useApp();
+  const { inst, phase, act, queue } = useApp();
+  const { jobs } = useQueue(queue);
   const [tab, setTab] = useState<Tab>("installed");
   const [items, setItems] = useState<Entry[]>([]);
   const [updates, setUpdates] = useState<string[] | null>(null);
+  const [only, setOnly] = useState<Installed | "all">("all");
+  const [scrolled, setScrolled] = useState(false);
+  const head = useRef<HTMLElement>(null);
   const id = inst?.id;
+  const current = useRef(id);
+  current.current = id;
   const load = useCallback(async () => {
-    if (id) setItems(await api.content(id));
+    if (!id) return;
+    const list = await api.content(id);
+    if (current.current === id) setItems(list);
   }, [id]);
   useEffect(() => {
     setUpdates(null);
+    setItems([]);
     void act(load);
-  }, [load]);
+    if (id)
+      void api.icons(id).then(
+        (fresh) => (fresh ? load() : undefined),
+        () => {},
+      );
+  }, [id, load, act]);
+  const finished = jobs.filter((j) => j.instance === id && j.state === "done").length;
+  useEffect(() => {
+    if (finished) void load().catch(() => {});
+  }, [finished, load]);
+  useEffect(() => {
+    if (!head.current) return;
+    const o = new IntersectionObserver(([e]) => setScrolled(!e.isIntersecting));
+    o.observe(head.current);
+    return () => o.disconnect();
+  }, [id]);
   if (!inst || !id) return <p className="empty">Спершу створи профіль.</p>;
   const busy = phase !== "idle";
   const change = (job: () => Promise<unknown>, done?: string) =>
@@ -27,10 +60,20 @@ export function Mods() {
       await job();
       await load();
     }, done);
+  const groups = GROUPS.map(([kind, name]) => ({ kind, name, list: items.filter((e) => e.kind === kind) })).filter(
+    (g) => g.list.length,
+  );
+  const shown = groups.some((g) => g.kind === only) ? only : "all";
   return (
     <>
-      <header className="head">
+      {scrolled && (
+        <div className="dl-dock">
+          <Downloads slim />
+        </div>
+      )}
+      <header className="head fixed" ref={head}>
         <h1>Моди</h1>
+        <Downloads />
         <InstancePicker />
       </header>
       <Tabs
@@ -40,15 +83,10 @@ export function Mods() {
         options={[
           ["installed", "Установлені"],
           ["mod", "Знайти моди"],
-          ["shader", "Шейдери"],
           ["resourcepack", "Ресурспаки"],
+          ["shader", "Шейдери"],
         ]}
       />
-      {phase === "working" && (
-        <div className="launch">
-          <Loading />
-        </div>
-      )}
       {tab === "installed" ? (
         <>
           <div className="row bar">
@@ -59,12 +97,16 @@ export function Mods() {
               <button
                 className="ghost"
                 disabled={busy}
-                onClick={() =>
-                  void work(() => api.updateAll(id), "Моди оновлено.").then(() => {
-                    setUpdates(null);
-                    void act(load);
-                  })
-                }
+                onClick={() => {
+                  queue.add({
+                    key: `${id}/updates`,
+                    instance: id,
+                    title: `Оновлення: ${updates.length}`,
+                    iconUrl: null,
+                    run: () => api.updateAll(id),
+                  });
+                  setUpdates(null);
+                }}
               >
                 Оновити все ({updates.length})
               </button>
@@ -79,25 +121,46 @@ export function Mods() {
             )}
             {updates && <span className="note">{updates.length ? updates.join(", ") : "Усе найновіше."}</span>}
           </div>
-          {items.length === 0 && <p className="empty">У цьому профілі ще нічого не встановлено.</p>}
-          <ul className="rows">
-            {items.map((e) => (
-              <li key={e.kind + e.file} className={e.enabled ? "" : "off"}>
-                <div className="grow">
-                  <strong>{e.title}</strong>
-                  <span>
-                    {NAMES[e.kind]} · {e.file}
-                  </span>
-                </div>
-                <button className="ghost" disabled={busy} onClick={() => change(() => api.toggle(id, e))}>
-                  {e.enabled ? "Вимкнути" : "Увімкнути"}
+          {groups.length > 1 && (
+            <div className="chips" role="group" aria-label="Показати">
+              {[{ kind: "all" as const, name: "Усе", list: items }, ...groups].map((g) => (
+                <button key={g.kind} type="button" aria-pressed={shown === g.kind} onClick={() => setOnly(g.kind)}>
+                  {g.name} <b>{g.list.length}</b>
                 </button>
-                <Confirm ask="Точно видалити?" disabled={busy} onYes={() => change(() => api.removeContent(id, e))}>
-                  Видалити
-                </Confirm>
-              </li>
+              ))}
+            </div>
+          )}
+          {items.length === 0 && <p className="empty">У цьому профілі ще нічого не встановлено.</p>}
+          {groups
+            .filter((g) => shown === "all" || shown === g.kind)
+            .map((g) => (
+              <section key={g.kind} className="group" aria-label={g.name}>
+                <h2>
+                  {g.name} <span>{g.list.length}</span>
+                </h2>
+                <ul className="rows">
+                  {g.list.map((e) => (
+                    <li key={e.file} className={e.enabled ? "" : "off"}>
+                      <Icon url={e.iconUrl} />
+                      <div className="grow">
+                        <strong>{e.title}</strong>
+                        <span>{e.file}</span>
+                      </div>
+                      <button className="ghost" disabled={busy} onClick={() => change(() => api.toggle(id, e))}>
+                        {e.enabled ? "Вимкнути" : "Увімкнути"}
+                      </button>
+                      <Confirm
+                        ask="Точно видалити?"
+                        disabled={busy}
+                        onYes={() => change(() => api.removeContent(id, e))}
+                      >
+                        Видалити
+                      </Confirm>
+                    </li>
+                  ))}
+                </ul>
+              </section>
             ))}
-          </ul>
         </>
       ) : tab === "mod" && !inst.loader ? (
         <p className="empty">
@@ -111,7 +174,13 @@ export function Mods() {
           id={id}
           have={new Set(items.map((e) => e.projectId ?? ""))}
           onInstall={(h) =>
-            void work(() => api.install(id, h.projectId, tab), `${h.title}: встановлено.`).then(() => act(load))
+            queue.add({
+              key: `${id}/${h.projectId}`,
+              instance: id,
+              title: h.title,
+              iconUrl: h.iconUrl,
+              run: () => api.install(id, h.projectId, tab),
+            })
           }
         />
       )}
@@ -130,33 +199,39 @@ export function Hits({
   have: Set<string>;
   onInstall: (h: Hit) => void;
 }) {
-  const { phase } = useApp();
+  const { phase, queue } = useApp();
+  const { jobs, progress } = useQueue(queue);
   const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState<string[]>([]);
+  const [all, setAll] = useState(false);
   const [hits, setHits] = useState<Hit[] | null>(null);
   const [total, setTotal] = useState(0);
   const [error, setError] = useState<string | null>(null);
+  const turn = useRef(0);
   const fetch = useCallback(
-    async (offset: number, live: () => boolean) => {
+    async (offset: number) => {
+      const mine = ++turn.current;
       try {
-        const r = await api.search(id, kind, query, offset);
-        if (!live()) return;
+        const r = await api.search(id, kind, query, picked, offset);
+        if (mine !== turn.current) return;
         setHits((o) => (offset ? [...(o ?? []), ...r.hits] : r.hits));
         setTotal(r.total);
         setError(null);
       } catch (e) {
-        if (live()) setError(errorText(e));
+        if (mine === turn.current) setError(errorText(e));
       }
     },
-    [id, kind, query],
+    [id, kind, query, picked],
   );
   useEffect(() => {
-    let live = true;
-    const t = window.setTimeout(() => void fetch(0, () => live), 300);
+    const t = window.setTimeout(() => void fetch(0), 300);
     return () => {
-      live = false;
+      turn.current++;
       window.clearTimeout(t);
     };
   }, [fetch]);
+  const categories = CATEGORIES[kind];
+  const visible = categories.filter(([c], i) => all || i < FEW || picked.includes(c));
   return (
     <>
       <div className="bar">
@@ -168,32 +243,65 @@ export function Hits({
           onChange={(e) => setQuery(e.target.value)}
         />
       </div>
+      <div className="chips" role="group" aria-label="Категорії">
+        <button type="button" aria-pressed={!picked.length} onClick={() => setPicked([])}>
+          Усі
+        </button>
+        {visible.map(([c, name]) => (
+          <button
+            key={c}
+            type="button"
+            aria-pressed={picked.includes(c)}
+            onClick={() => setPicked((p) => (p.includes(c) ? p.filter((x) => x !== c) : [...p, c]))}
+          >
+            {name}
+          </button>
+        ))}
+        {categories.length > FEW && (
+          <button type="button" className="chips-more" aria-expanded={all} onClick={() => setAll(!all)}>
+            {all ? "Згорнути" : "Більше категорій"}
+          </button>
+        )}
+      </div>
       {error && <p className="empty">{error}</p>}
       {!hits && !error && <p className="empty">Шукаю…</p>}
-      {hits?.length === 0 && <p className="empty">Для цієї версії гри нічого не знайдено.</p>}
+      {hits?.length === 0 && <p className="empty">Нічого не знайдено. Спробуй іншу назву або менше категорій.</p>}
       <ul className="rows">
-        {hits?.map((h) => (
-          <li key={h.projectId}>
-            {h.iconUrl ? (
-              <img src={h.iconUrl} width={44} height={44} alt="" loading="lazy" />
-            ) : (
-              <i className="noicon" />
-            )}
-            <div className="grow">
-              <strong>{h.title}</strong>
-              <span>{h.description}</span>
-              <span>
-                {h.author} · {compact(h.downloads)} завантажень
-              </span>
-            </div>
-            <button className="ghost" disabled={phase !== "idle" || have.has(h.projectId)} onClick={() => onInstall(h)}>
-              {have.has(h.projectId) ? "Установлено" : "Установити"}
-            </button>
-          </li>
-        ))}
+        {hits?.map((h) => {
+          const key = `${id}/${h.projectId}`;
+          const job = jobs.find((j) => j.key === key);
+          const state =
+            job?.state === "run" || job?.state === "wait"
+              ? job.state
+              : have.has(h.projectId) || job?.state === "done"
+                ? "ok"
+                : job
+                  ? "retry"
+                  : "get";
+          return (
+            <li key={h.projectId}>
+              <Icon url={h.iconUrl} />
+              <div className="grow">
+                <strong>{h.title}</strong>
+                <span>{h.description}</span>
+                <span>
+                  {h.author} · {compact(h.downloads)} завантажень
+                </span>
+              </div>
+              <GetButton
+                state={state}
+                title={h.title}
+                pct={state === "run" && progress ? percent(progress) : null}
+                disabled={kind === "modpack" && phase !== "idle"}
+                onGet={() => onInstall(h)}
+                onCancel={() => queue.cancel(key)}
+              />
+            </li>
+          );
+        })}
       </ul>
       {hits && hits.length < total && (
-        <button className="ghost more" onClick={() => void fetch(hits.length, () => true)}>
+        <button className="ghost more" onClick={() => void fetch(hits.length)}>
           Показати ще
         </button>
       )}

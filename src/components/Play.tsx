@@ -1,3 +1,4 @@
+import { useQueue } from "../queue";
 import { useEffect, useRef, useState } from "react";
 import { api, type Provider } from "../api";
 import { useApp } from "../ctx";
@@ -29,7 +30,10 @@ const ACCESS: Record<Provider, [boolean, string, string][]> = {
 const TITLE = { offline: "в офлайн-режимі", ely: "з ely.by", microsoft: "з Microsoft" };
 
 export function Play() {
-  const { settings, change, accounts, setAccount, list, listError, retry, inst, phase, work, act, go } = useApp();
+  const { settings, change, accounts, setAccount, list, listError, retry, inst, phase, work, act, go, queue } =
+    useApp();
+  const { jobs } = useQueue(queue);
+  const left = jobs.filter((j) => j.instance === inst?.id && (j.state === "wait" || j.state === "run")).length;
   const canvas = useRef<HTMLCanvasElement>(null);
   const [touched, setTouched] = useState(false);
   const { provider } = settings;
@@ -94,7 +98,7 @@ export function Play() {
           onSubmit={(e) => {
             e.preventDefault();
             setTouched(true);
-            if (inst && !nickError && phase === "idle") void work(() => api.play(inst.id));
+            if (inst && !nickError && phase === "idle" && !left) void work(() => api.play(inst.id));
           }}
         >
           {provider === "offline" ? (
@@ -145,8 +149,8 @@ export function Play() {
               Зупинити гру
             </button>
           ) : (
-            <button className="block play" disabled={!inst}>
-              {version && !version.installed ? "Завантажити й грати" : "Грати"}
+            <button className="block play" disabled={!inst || left > 0}>
+              {left ? `Чекаю моди: ${left}` : version && !version.installed ? "Завантажити й грати" : "Грати"}
             </button>
           )}
         </form>

@@ -110,6 +110,7 @@ pub struct Item {
     pub sha1: String,
     pub url: String,
     pub size: u64,
+    pub icon: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -120,6 +121,8 @@ pub struct Entry {
     pub kind: Kind,
     pub file: String,
     pub enabled: bool,
+    /// `None` — ще не питали; порожній рядок — іконки немає.
+    pub icon_url: Option<String>,
     #[serde(skip)]
     pub sha1: String,
 }
@@ -151,8 +154,16 @@ fn loader_ids(l: Option<Loader>) -> Vec<&'static str> {
     }
 }
 
-pub async fn search(dl: &Downloader, kind: Kind, query: &str, inst: Option<&Instance>, offset: u32) -> Result<Found> {
+pub async fn search(
+    dl: &Downloader,
+    kind: Kind,
+    query: &str,
+    categories: &[String],
+    inst: Option<&Instance>,
+    offset: u32,
+) -> Result<Found> {
     let mut facets = vec![vec![format!("project_type:{}", kind.id())]];
+    facets.extend(categories.iter().map(|c| vec![format!("categories:{c}")]));
     if let Some(i) = inst.filter(|_| kind != Kind::Modpack) {
         facets.push(vec![format!("versions:{}", i.version_id)]);
         if kind == Kind::Mod {
@@ -251,6 +262,7 @@ pub async fn plan(
             sha1,
             url: f.url.clone(),
             size: f.size,
+            icon: None,
         });
     }
     titles(dl, &mut out).await?;
@@ -275,11 +287,29 @@ async fn titles(dl: &Downloader, items: &mut [Item]) -> Result<()> {
         for i in chunk.iter_mut() {
             if let Some(p) = list.iter().find(|p| p["id"] == i.project_id.as_str()) {
                 i.title = p["title"].as_str().unwrap_or(&i.title).into();
+                i.icon = Some(p["icon_url"].as_str().unwrap_or_default().into());
                 i.kind = Kind::parse(p["project_type"].as_str().unwrap_or("mod"));
             }
         }
     }
     Ok(())
+}
+
+/// Іконки для модів, установлених до того, як лаунчер почав їх зберігати.
+pub async fn icons(dl: &Downloader, ids: &[String]) -> Result<Vec<(String, String)>> {
+    let mut out = Vec::new();
+    for chunk in ids.chunks(100) {
+        let url = format!("{API}/projects?ids={}", enc(&json!(chunk)));
+        let list: Vec<Value> = parse("іконки модів", &dl.get_bytes(&url).await?)?;
+        out.extend(chunk.iter().map(|id| {
+            let p = list.iter().find(|p| p["id"] == id.as_str());
+            (
+                id.clone(),
+                p.and_then(|p| p["icon_url"].as_str()).unwrap_or_default().to_string(),
+            )
+        }));
+    }
+    Ok(out)
 }
 
 pub async fn fetch(dl: &Downloader, game_dir: &Path, items: &[Item], progress: &OnProgress) -> Result<()> {
@@ -332,6 +362,7 @@ pub async fn updates(dl: &Downloader, inst: &Instance, entries: &[Entry]) -> Res
                 sha1: sha1.clone(),
                 url: f.url.clone(),
                 size: f.size,
+                icon: e.icon_url.clone(),
             })
         })
         .collect())
@@ -349,8 +380,8 @@ impl Store {
                 let _ = std::fs::remove_file(game_dir.join(i.kind.dir()).join(f));
             }
             self.db.execute(
-                "INSERT OR REPLACE INTO content (instance_id, project_id, version_id, title, kind, file, sha1)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT OR REPLACE INTO content (instance_id, project_id, version_id, title, kind, file, sha1, icon)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     instance,
                     i.project_id,
@@ -358,7 +389,8 @@ impl Store {
                     i.title,
                     i.kind.id(),
                     i.file,
-                    i.sha1
+                    i.sha1,
+                    i.icon
                 ],
             )?;
         }
@@ -367,10 +399,13 @@ impl Store {
 
     /// Те, що справді лежить у папках профілю, з назвами з бази.
     pub fn content(&self, game_dir: &Path, instance: &str) -> Result<Vec<Entry>> {
-        let known: HashMap<String, (String, String, String)> = self
+        type Known = (String, String, String, Option<String>);
+        let known: HashMap<String, Known> = self
             .db
-            .prepare("SELECT file, project_id, title, sha1 FROM content WHERE instance_id = ?1")?
-            .query_map([instance], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?))))?
+            .prepare("SELECT file, project_id, title, sha1, icon FROM content WHERE instance_id = ?1")?
+            .query_map([instance], |r| {
+                Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+            })?
             .collect::<rusqlite::Result<_>>()?;
         let mut out = Vec::new();
         for kind in [Kind::Mod, Kind::Resourcepack, Kind::Shader] {
@@ -388,6 +423,7 @@ impl Store {
                     enabled: file == name,
                     project_id: info.as_ref().map(|i| i.0.clone()),
                     title: info.as_ref().map_or_else(|| file.clone(), |i| i.1.clone()),
+                    icon_url: info.as_ref().and_then(|i| i.3.clone()),
                     sha1: info.map(|i| i.2).unwrap_or_default(),
                     kind,
                     file,
@@ -396,6 +432,14 @@ impl Store {
         }
         out.sort_by_key(|e| (e.kind.id(), e.title.to_lowercase()));
         Ok(out)
+    }
+
+    pub fn set_icons(&self, icons: &[(String, String)]) -> Result<()> {
+        for (id, url) in icons {
+            self.db
+                .execute("UPDATE content SET icon = ?2 WHERE project_id = ?1", [id, url])?;
+        }
+        Ok(())
     }
 
     pub fn remove_content(&self, game_dir: &Path, instance: &str, kind: Kind, file: &str) -> Result<()> {
@@ -572,6 +616,7 @@ pub async fn import_pack(
                     sha1,
                     url: url.clone(),
                     size: f.file_size,
+                    icon: None,
                 });
             }
         }

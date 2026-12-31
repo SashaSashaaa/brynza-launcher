@@ -44,7 +44,14 @@ export type Instance = {
 export type Progress = { stage: string; doneFiles: number; totalFiles: number; doneBytes: number; totalBytes: number };
 export type LogLine = { level: string; source: string; text: string };
 export type Exit = { code: number | null; stopped: boolean };
-export type Entry = { projectId: string | null; title: string; kind: Kind; file: string; enabled: boolean };
+export type Entry = {
+  projectId: string | null;
+  title: string;
+  kind: Kind;
+  file: string;
+  enabled: boolean;
+  iconUrl: string | null;
+};
 export type Hit = {
   projectId: string;
   title: string;
@@ -74,7 +81,8 @@ export const api = {
   listVersions: () => invoke<VersionList>("list_versions"),
   play: (instanceId: string) => invoke<Outcome>("play", { instanceId }),
   verify: (instanceId: string) => invoke<Outcome>("verify", { instanceId }),
-  cancel: () => invoke<void>("cancel"),
+  cancel: () => invoke<void>("cancel", { queue: false }),
+  cancelQueue: () => invoke<void>("cancel", { queue: true }),
   stopGame: () => invoke<void>("stop_game"),
   openGameFolder: (id: string) => invoke<void>("open_game_folder", { id }),
   openSite: (site: Site) => invoke<void>("open_site", { site }),
@@ -90,8 +98,9 @@ export const api = {
   deleteInstance: (id: string) => invoke<void>("delete_instance", { id }),
   loaderVersions: (loader: Loader, versionId: string) => invoke<string[]>("loader_versions", { loader, versionId }),
   content: (id: string) => invoke<Entry[]>("content_list", { id }),
-  search: (id: string | null, kind: Kind, query: string, offset: number) =>
-    invoke<{ total: number; hits: Hit[] }>("content_search", { id, kind, query, offset }),
+  search: (id: string | null, kind: Kind, query: string, categories: string[], offset: number) =>
+    invoke<{ total: number; hits: Hit[] }>("content_search", { id, kind, query, categories, offset }),
+  icons: (id: string) => invoke<boolean>("content_icons", { id }),
   install: (id: string, project: string, kind: Kind) => invoke<Outcome>("content_install", { id, project, kind }),
   updates: (id: string) => invoke<string[]>("content_updates", { id }),
   updateAll: (id: string) => invoke<Outcome>("content_update_all", { id }),

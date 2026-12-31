@@ -1,4 +1,5 @@
 import { createContext, useContext } from "react";
+import type { Queue } from "./queue";
 import type { Instance, Outcome, Profile, Progress, Provider, Settings, Startup, VersionList } from "./api";
 
 export type Phase = "idle" | "working" | "running";
@@ -21,6 +22,7 @@ export type Ctx = {
   work: <T extends Outcome | object | null>(job: () => Promise<T>, done?: string) => Promise<T | null>;
   /** Коротка дія: показує помилку, якщо не вдалася. */
   act: (job: () => Promise<unknown>, done?: string) => Promise<boolean>;
+  queue: Queue;
   go: (p: Page) => void;
 };
 

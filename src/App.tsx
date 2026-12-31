@@ -23,6 +23,7 @@ import { SettingsPage } from "./components/SettingsPage";
 import { Worlds } from "./components/Worlds";
 import { AppCtx, type Ctx, type Page, type Phase } from "./ctx";
 import { errorText } from "./lib";
+import { Queue, share, useQueue } from "./queue";
 
 const PAGES: [Page, string][] = [
   ["play", "Гра"],
@@ -35,6 +36,7 @@ const PAGES: [Page, string][] = [
 ];
 const Skins = lazy(() => import("./components/Skins").then((m) => ({ default: m.Skins })));
 const MAX_LOG = 5000;
+const queue = new Queue(() => void api.cancelQueue());
 
 export default function App() {
   const [info, setInfo] = useState<Startup | null>(null);
@@ -116,6 +118,7 @@ export default function App() {
     }, 150);
     const offs = [
       on<Progress>("progress", setProgress),
+      on<Progress>("queue-progress", (p) => queue.setProgress(p)),
       on<LogLine>("game-log", (l) => {
         pending.current.push(l);
         tail.current.push(l.text);
@@ -209,10 +212,18 @@ export default function App() {
         work,
         act,
         go,
+        queue,
         setAccount: (p, v) => setAccounts((a) => ({ ...a, [p]: v })),
       },
     [go, info, settings, change, accounts, list, listError, retry, instances, inst, reload, phase, progress, work, act],
   );
+  const { jobs, progress: loaded } = useQueue(queue);
+  const total = share(jobs, loaded);
+  useEffect(() => {
+    if (message?.tone !== "ok") return;
+    const t = window.setTimeout(() => setMessage(null), 5000);
+    return () => window.clearTimeout(t);
+  }, [message]);
   if (!ctx || !info || !settings) return <div className="boot">{message?.text}</div>;
 
   return (
@@ -230,6 +241,7 @@ export default function App() {
           {PAGES.map(([id, label]) => (
             <button key={id} className="nav" aria-current={page === id ? "page" : undefined} onClick={() => go(id)}>
               {label}
+              {id === "mods" && total !== null && <span className="nav-load">{total}%</span>}
             </button>
           ))}
           <div className="side-foot">
