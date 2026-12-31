@@ -5,6 +5,8 @@
 Неофіційний лаунчер Minecraft: Java Edition на Tauri 2 (Rust + React). Не пов'язаний із Mojang і Microsoft.
 Назву можна змінити в `src-tauri/tauri.conf.json`, `crates/core/src/lib.rs` та інтерфейсі.
 
+Працюють і старі версії: альфа, бета й перші релізи, зі звуком. Перевірено на Beta 1.7.3.
+
 ## Встановлення
 
 Завантаж файл для своєї системи з [останнього релізу](https://github.com/SashaSashaaa/brynza-launcher/releases/latest), розділ **Assets**. Java окремо ставити не треба: лаунчер завантажить потрібну сам.
