@@ -42,8 +42,9 @@ jobs:
         shell: bash
         run: |
           mkdir out
-          find target -path '*bundle*' \( -name '*.dmg' -o -name '*-setup.exe' -o -name '*.msi' -o -name '*.AppImage' -o -name '*.deb' \) -exec cp {} out/ \;
-          cd out && for f in *; do if command -v sha256sum >/dev/null; then sha256sum "$f"; else shasum -a 256 "$f"; fi; done > "SHA256SUMS-${{ runner.os }}.txt"
+          find target -path '*bundle*' -name 'Brynza*' \( -name '*.dmg' -o -name '*-setup.exe' -o -name '*.msi' -o -name '*.AppImage' -o -name '*.deb' \) -exec cp {} out/ \;
+          cd out && for f in *; do n="${f// /.}"; [ "$f" = "$n" ] || mv "$f" "$n"; done
+          for f in Brynza*; do if command -v sha256sum >/dev/null; then sha256sum "$f"; else shasum -a 256 "$f"; fi; done > "SHA256SUMS-${{ runner.os }}.txt"
       - uses: actions/upload-artifact@v4
         with: { name: "brynza-${{ runner.os }}", path: out }
   release:
