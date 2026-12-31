@@ -551,6 +551,7 @@ pub fn run() {
             library::content_toggle,
             library::content_remove,
             library::content_links,
+            library::content_fit,
             open_project,
             library::content_add,
             library::pack_import,

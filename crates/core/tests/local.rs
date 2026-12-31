@@ -48,6 +48,7 @@ fn instances_are_isolated() {
         memory_mb: Some(3000),
         last_played: None,
         played: 0,
+        scene: None,
     };
     s.put_instance(&i).unwrap();
     std::fs::create_dir_all(p.instance("a").unwrap().join("saves/w")).unwrap();
@@ -184,6 +185,7 @@ async fn pack_keeps_files_of_the_profile() {
         memory_mb: None,
         last_played: None,
         played: 0,
+        scene: None,
     };
     let dir = p.instance("a").unwrap();
     for f in ["config/mine.txt", "mods/off.jar.disabled", "options.txt"] {

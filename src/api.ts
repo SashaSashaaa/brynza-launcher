@@ -45,7 +45,11 @@ export type Instance = {
   lastPlayed: number | null;
   /** Час у грі, секунди. */
   played: number;
+  /** Фон на головній; null — автоматично. */
+  scene: string | null;
 };
+/** `wrong` — файли модів для іншої версії гри. */
+export type Links = { needs: Record<string, string[]>; wrong: string[] };
 export type Progress = { stage: string; doneFiles: number; totalFiles: number; doneBytes: number; totalBytes: number };
 export type LogLine = { level: string; source: string; text: string };
 export type Exit = { code: number | null; stopped: boolean };
@@ -119,8 +123,10 @@ export const api = {
   packs: (id: string) => invoke<Pack[]>("pack_list", { id }),
   /** Повертає моди, які лишилися, бо потрібні іншим. */
   removePack: (id: string, pack: string) => invoke<string[]>("pack_remove", { id, pack }),
-  /** Проєкт → моди, які без нього не працюють. */
-  links: (id: string) => invoke<Record<string, string[]>>("content_links", { id }),
+  /** `needs`: проєкт → моди, які без нього не працюють. */
+  links: (id: string) => invoke<Links>("content_links", { id }),
+  /** Назви вимкнених модів, бо збірки для версії профілю немає; null — скасовано. */
+  fit: (id: string) => invoke<string[] | null>("content_fit", { id }),
   openProject: (project: string) => invoke<void>("open_project", { project }),
   exportPack: (id: string) => invoke<boolean>("pack_export", { id }),
   worlds: (id: string) => invoke<World[]>("world_list", { id }),

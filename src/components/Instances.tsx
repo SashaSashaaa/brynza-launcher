@@ -3,9 +3,23 @@ import { api, type Hit, type Instance, type Loader } from "../api";
 import { useApp } from "../ctx";
 import { errorText, filterVersions, formatTime, gigabytes, kindLabel, LOADERS, playTime } from "../lib";
 import { Downloads } from "./Downloads";
-import { Hits, packJob, usePacks } from "./Mods";
-import { Act, Loading, Tabs } from "./ui";
+import { fitJob, Hits, packJob, usePacks } from "./Mods";
+import { Act, Loading, SceneView, Tabs } from "./ui";
 import { t } from "../i18n";
+import type { Key } from "../locales/uk";
+import type { Scene } from "../scene";
+
+const BACKGROUNDS: [Scene | null, Key][] = [
+  [null, "Automatic"],
+  ["sunset", "Sunset"],
+  ["lagoon", "Lagoon"],
+  ["lilac", "Lilac"],
+  ["dawn", "Dawn"],
+  ["snow", "Snow"],
+  ["desert", "Desert"],
+  ["nether", "Nether"],
+  ["end", "The End"],
+];
 
 const EMPTY: Instance = {
   id: "",
@@ -16,6 +30,7 @@ const EMPTY: Instance = {
   memoryMb: null,
   lastPlayed: null,
   played: 0,
+  scene: null,
 };
 
 export function Instances() {
@@ -141,7 +156,7 @@ export function Instances() {
 }
 
 function Editor({ start, onClose }: { start: Instance; onClose: () => void }) {
-  const { settings, change, list, listError, reload, act, info } = useApp();
+  const { settings, change, list, listError, reload, act, info, queue } = useApp();
   const [i, setI] = useState(start);
   const [query, setQuery] = useState("");
   const [builds, setBuilds] = useState<string[] | null>(null);
@@ -170,6 +185,7 @@ function Editor({ start, onClose }: { start: Instance; onClose: () => void }) {
   const versions = list
     ? filterVersions(list.versions, { query, snapshots: settings.showSnapshots, old: settings.showOld })
     : [];
+  const moved = !!start.id && (i.versionId !== start.versionId || i.loader !== start.loader);
   const ready = i.versionId && (!i.loader || i.loaderVersion);
   return (
     <>
@@ -189,6 +205,8 @@ function Editor({ start, onClose }: { start: Instance; onClose: () => void }) {
               });
               await reload();
               change({ instanceId: s.id });
+              if (moved && s.loader && (await api.content(s.id)).some((e) => e.kind === "mod" && e.enabled))
+                queue.add(fitJob(s, act));
               onClose();
             })
           }
@@ -264,11 +282,27 @@ function Editor({ start, onClose }: { start: Instance; onClose: () => void }) {
               />
             )}
           </div>
+          <div className="field">
+            <span className="label">{t("Background")}</span>
+            <div className="scenes" role="group" aria-label={t("Background")}>
+              {BACKGROUNDS.map(([id, name]) => (
+                <button key={name} type="button" aria-pressed={i.scene === id} onClick={() => set({ scene: id })}>
+                  <SceneView seed={i.id + i.versionId} scene={id} />
+                  {t(name)}
+                </button>
+              ))}
+            </div>
+          </div>
           {start.id && i.versionId !== start.versionId && (
             <p className="note bad">
               {t(
                 "Worlds will be upgraded to the new version and may not open in the old one. Create a backup in “Worlds” first.",
               )}
+            </p>
+          )}
+          {moved && i.loader && (
+            <p className="note">
+              {t("After saving, mods are replaced with builds for this version. Those without one are turned off.")}
             </p>
           )}
         </div>

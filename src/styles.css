@@ -238,8 +238,9 @@ input[aria-invalid="true"] {
 
 .hero {
   position: relative;
-  flex: 1 1 250px;
-  min-height: 190px;
+  /* Стала висота: вміст вкладок нижче не рухає малюнок. */
+  flex: none;
+  height: max(190px, 100vh - 432px);
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
@@ -285,7 +286,7 @@ input[aria-invalid="true"] {
   align-items: flex-start;
   gap: 16px;
   padding: 18px 0 22px;
-  min-height: 126px;
+  min-height: 138px;
 }
 .tabs {
   display: flex;
@@ -374,6 +375,9 @@ input[aria-invalid="true"] {
 .access {
   border-top: 1px solid var(--line);
   padding-top: 16px;
+}
+.access ul {
+  min-height: 145px;
 }
 .access h2 {
   margin-bottom: 8px;
@@ -1134,4 +1138,35 @@ svg.icon {
 .notice .langs button {
   padding: 5px 8px;
   font-size: 13px;
+}
+
+.scenes {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.scenes button {
+  padding: 0 0 4px;
+  font-size: 13px;
+  background: var(--raised);
+  border: 2px solid var(--line);
+}
+.scenes button:hover {
+  border-color: var(--muted);
+}
+.scenes [aria-pressed="true"] {
+  border-color: var(--lamp);
+}
+.scenes canvas {
+  display: block;
+  width: 100%;
+  margin-bottom: 4px;
+  image-rendering: pixelated;
+}
+.ghost.warn {
+  border-color: var(--lamp);
+}
+.rows .line .bad {
+  color: var(--bad);
+  font-weight: 500;
 }

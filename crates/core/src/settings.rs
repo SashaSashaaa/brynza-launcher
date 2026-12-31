@@ -119,6 +119,15 @@ impl Store {
                  COMMIT;",
             )?;
         }
+        if version < 5 {
+            db.execute_batch(
+                "BEGIN;
+                 ALTER TABLE instances ADD COLUMN scene TEXT;
+                 ALTER TABLE content ADD COLUMN target TEXT;
+                 PRAGMA user_version = 5;
+                 COMMIT;",
+            )?;
+        }
         Ok(Store { db })
     }
 

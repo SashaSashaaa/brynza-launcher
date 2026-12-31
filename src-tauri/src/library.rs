@@ -3,18 +3,16 @@ use base64::Engine;
 use brynza_core::{
     content::{self, Entry, Found, Item, Kind},
     diagnostics::{self, Advice},
+    fit::{self, Fit, Links},
     instances::Instance,
     loaders::{self, Loader},
-    packs::{self, Pack},
+    packs::Pack,
     settings::Provider,
     skins::{self, Skin},
     worlds::{self, World},
     Error,
 };
-use std::{
-    collections::{HashMap, HashSet},
-    path::PathBuf,
-};
+use std::{collections::HashSet, path::PathBuf};
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
@@ -315,9 +313,35 @@ pub fn pack_list(app: State<'_, App>, id: String) -> CmdResult<Vec<Pack>> {
 }
 
 #[tauri::command]
-pub async fn content_links(app: State<'_, App>, id: String) -> CmdResult<HashMap<String, Vec<String>>> {
+pub async fn content_links(app: State<'_, App>, id: String) -> CmdResult<Links> {
+    let inst = app.store.lock().unwrap().instance(&id).map_err(text)?;
     let (d, list) = (dir(&app, &id)?, entries(&app, &id)?);
-    packs::links(&app.installer.downloader, &d, &list).await.map_err(text)
+    fit::links(&app.installer.downloader, &d, &inst, &list)
+        .await
+        .map_err(text)
+}
+
+/// Замінює моди від іншої версії гри; повертає назви вимкнених, бо для них збірки немає.
+#[tauri::command]
+pub async fn content_fit(handle: AppHandle, app: State<'_, App>, id: String) -> CmdResult<Option<Vec<String>>> {
+    idle(&app)?;
+    let inst = app.store.lock().unwrap().instance(&id).map_err(text)?;
+    let (list, d, dl, progress) = (
+        entries(&app, &id)?,
+        dir(&app, &id)?,
+        &app.installer.downloader,
+        progress_sink(&handle, "queue-progress"),
+    );
+    let work = async {
+        let fit = Fit::plan(dl, &d, &inst, &list).await?;
+        content::fetch(dl, &d, &fit.items, &progress).await?;
+        Ok(fit)
+    };
+    let Some(fit) = cancellable(&app.queue, work).await? else {
+        return Ok(None);
+    };
+    app.store.lock().unwrap().apply_fit(&d, &id, &fit).map_err(text)?;
+    Ok(Some(fit.off.into_iter().map(|o| o.1).collect()))
 }
 
 /// Повертає назви модів, які лишилися, бо без них не працюють інші.

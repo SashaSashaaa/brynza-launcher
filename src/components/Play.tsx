@@ -1,11 +1,10 @@
 import { useQueue } from "../queue";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { api, type Provider } from "../api";
 import { useApp } from "../ctx";
 import { formatDate, kindLabel, LOADERS, nicknameError, playTime } from "../lib";
-import { drawScene, SCENE_H, SCENE_W } from "../scene";
 import { SignIn } from "./Account";
-import { Loading, Tabs } from "./ui";
+import { Loading, SceneView, Tabs } from "./ui";
 import { t } from "../i18n";
 import type { Key } from "../locales/uk";
 
@@ -40,11 +39,10 @@ const TITLE: Record<Provider, Key> = {
 };
 
 export function Play() {
-  const { settings, change, accounts, setAccount, list, listError, retry, inst, phase, work, act, go, queue } =
+  const { info, settings, change, accounts, setAccount, list, listError, retry, inst, phase, work, act, go, queue } =
     useApp();
   const { jobs } = useQueue(queue);
   const left = jobs.filter((j) => j.instance === inst?.id && (j.state === "wait" || j.state === "run")).length;
-  const canvas = useRef<HTMLCanvasElement>(null);
   const [touched, setTouched] = useState(false);
   const { provider } = settings;
   const version = list?.versions.find((v) => v.id === inst?.versionId);
@@ -52,15 +50,10 @@ export function Play() {
   const showNickError = nickError && (touched || settings.nickname !== "");
   const account = accounts[provider];
 
-  useEffect(() => {
-    const ctx = canvas.current?.getContext("2d");
-    if (ctx) drawScene(ctx, inst ? inst.id + inst.versionId : "brynza");
-  }, [inst]);
-
   return (
     <>
       <section className="hero">
-        <canvas ref={canvas} width={SCENE_W} height={SCENE_H} aria-hidden />
+        <SceneView seed={inst ? inst.id + inst.versionId : "brynza"} scene={inst?.scene} />
         <div className="hero-text">
           <h1>{inst?.name ?? t("No profile")}</h1>
           {inst && (
@@ -85,18 +78,23 @@ export function Play() {
           </button>
         </p>
       )}
-      {phase === "idle" && (
-        <Tabs
-          label={t("Sign-in method")}
-          value={provider}
-          options={[
-            ["offline", t("Offline")],
-            ["ely", "ely.by"],
-            ["microsoft", "Microsoft"],
-          ]}
-          onChange={(p) => change({ provider: p })}
-        />
-      )}
+      <Tabs
+        label={t("Sign-in method")}
+        value={provider}
+        options={[
+          ["offline", t("Offline")],
+          ["ely", "ely.by"],
+          ["microsoft", "Microsoft"],
+        ]}
+        off={(p) =>
+          p === "microsoft" && !info.microsoftEnabled
+            ? t("Microsoft sign-in is not available yet")
+            : phase === "idle"
+              ? null
+              : ""
+        }
+        onChange={(p) => change({ provider: p })}
+      />
       {phase === "working" ? (
         <div className="launch">
           <Loading />

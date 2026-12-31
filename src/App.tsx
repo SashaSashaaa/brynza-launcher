@@ -78,7 +78,9 @@ export default function App() {
   useEffect(() => {
     api.startup().then((s) => {
       setInfo(s);
-      setSettings(s.settings);
+      // Вкладка Microsoft недоступна, тож збережений вибір повертаємо на робочу.
+      const stuck = s.settings.provider === "microsoft" && !s.microsoftEnabled;
+      setSettings(stuck ? { ...s.settings, provider: s.ely ? "ely" : "offline" } : s.settings);
       setAccounts({ ely: s.ely, microsoft: s.microsoft });
       if (s.gameRunning) setPhase("running");
     }, fail);
@@ -102,6 +104,7 @@ export default function App() {
         memoryMb: null,
         lastPlayed: null,
         played: 0,
+        scene: null,
       })
       .then(reload)
       .catch(fail)

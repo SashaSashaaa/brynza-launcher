@@ -167,34 +167,11 @@ impl Store {
 }
 
 /// sha1 файлів, доданих вручну: про них база не знає.
-fn loose(game_dir: &Path, e: &Entry) -> Option<String> {
+pub(crate) fn loose(game_dir: &Path, e: &Entry) -> Option<String> {
     let p = game_dir.join(e.kind.dir()).join(&e.file);
     sha1_file(&p)
         .or_else(|_| sha1_file(&p.with_file_name(format!("{}.disabled", e.file))))
         .ok()
-}
-
-/// Проєкт → назви ввімкнених модів, які без нього не працюють.
-pub async fn links(dl: &Downloader, game_dir: &Path, entries: &[Entry]) -> Result<HashMap<String, Vec<String>>> {
-    let on: Vec<(String, &Entry)> = entries
-        .iter()
-        .filter(|e| e.enabled)
-        .filter_map(|e| match e.project_id {
-            Some(_) => Some((e.sha1.clone(), e)),
-            None => Some((loose(game_dir, e)?, e)),
-        })
-        .collect();
-    let hashes: Vec<_> = on.iter().map(|o| o.0.clone()).collect();
-    let known = versions_by_hash(dl, &hashes).await?;
-    let mut out: HashMap<String, Vec<String>> = HashMap::new();
-    for (h, e) in &on {
-        for (project, _) in known.get(h).into_iter().flat_map(|v| v.required()) {
-            if let Some(p) = project {
-                out.entry(p.clone()).or_default().push(e.title.clone());
-            }
-        }
-    }
-    Ok(out)
 }
 
 struct Row {

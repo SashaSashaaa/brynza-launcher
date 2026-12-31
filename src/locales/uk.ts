@@ -80,8 +80,6 @@ export const uk = {
   "{n} GB": "{n} ГБ",
   "{n} MB": "{n} МБ",
   "{done} of {total} MB": "{done} з {total} МБ",
-  "Microsoft sign-in is ready in the code but is waiting for access to the Minecraft API. For now, play offline or through ely.by.":
-    "Вхід через Microsoft готовий у коді, але чекає на схвалення доступу до Minecraft API. Поки що грай офлайн або через ely.by.",
   "Enter this code on the Microsoft site": "Введи цей код на сайті Microsoft",
   "{name} account": "Акаунт {name}",
   "Waiting for confirmation in the browser…": "Чекаю на підтвердження в браузері…",
@@ -476,8 +474,7 @@ export const uk = {
   "One mod is installed twice": "Один мод установлено двічі",
   "Disable the extra copy in “Mods”.": "Вимкни зайву копію в розділі «Моди».",
   "Mods conflict with each other or with the game version": "Моди несумісні між собою або з версією гри",
-  "Update your mods. If that does not help, disable the most recently added ones one by one.":
-    "Онови моди. Якщо не допоможе, вимикай останні додані по одному.",
+  "If “Mods” shows a “Match to…” button, press it. If that does not help, disable the most recently added mods one by one.": "Якщо в «Модах» є кнопка «Підібрати під…», натисни її. Якщо не допоможе, вимикай останні додані моди по одному.",
   "Wrong Java version": "Невідповідна версія Java",
   "Clear “Custom Java” in the settings: the launcher will pick the right one itself.":
     "Очисть поле «Власна Java» у налаштуваннях: лаунчер підбере потрібну сам.",
@@ -508,6 +505,23 @@ export const uk = {
   "the resource list": "список ресурсів",
   "Sounds and resources": "Звуки й ресурси",
   "Preparing to launch": "Готую запуск",
+  "Matching mods to {version}": "Підбір модів під {version}",
+  "Mods now match {version}. Turned off, no build for this version: {list}.": "Моди підібрано під {version}. Вимкнено, бо для цієї версії збірки немає: {list}.",
+  "Mods now match {version}.": "Моди підібрано під {version}.",
+  "Match to {version} ({n})": "Підібрати під {version} ({n})",
+  "Not for {version}": "Не для {version}",
+  "After saving, mods are replaced with builds for this version. Those without one are turned off.": "Після збереження моди заміняться на збірки для цієї версії. Ті, для яких збірки немає, вимкнуться.",
+  "Microsoft sign-in is not available yet": "Вхід через Microsoft поки недоступний",
+  Background: "Фон",
+  Automatic: "Автоматично",
+  Sunset: "Захід сонця",
+  Lagoon: "Лагуна",
+  Lilac: "Бузок",
+  Dawn: "Світанок",
+  Snow: "Сніг",
+  Desert: "Пустеля",
+  Nether: "Незер",
+  "The End": "Край",
   "the description of version {id}": "опис версії {id}",
 };
 export type Key = keyof typeof uk;

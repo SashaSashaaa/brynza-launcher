@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, type Entry, type Hit, type Kind, type Pack } from "../api";
+import { api, type Entry, type Hit, type Instance, type Kind, type Links, type Pack } from "../api";
 import { CATEGORIES } from "../categories";
-import { useApp } from "../ctx";
+import { useApp, type Ctx } from "../ctx";
 import { compact, errorText, percent } from "../lib";
 import { useQueue } from "../queue";
 import { Downloads } from "./Downloads";
@@ -17,6 +17,7 @@ const GROUPS: [Installed, Key][] = [
   ["shader", "Shaders"],
 ];
 const FEW = 7;
+const NO_LINKS: Links = { needs: {}, wrong: [] };
 
 /** Модпак у наявний профіль: моди додаються до тих, що вже є. */
 export const packJob = (id: string, h: Hit, reload: () => Promise<void>) => ({
@@ -27,6 +28,28 @@ export const packJob = (id: string, h: Hit, reload: () => Promise<void>) => ({
   run: async () => {
     if (!(await api.importPack(h.projectId, id))) return "cancelled" as const;
     await reload();
+    return "done" as const;
+  },
+});
+
+/** Замінює моди, зроблені для іншої версії гри. */
+export const fitJob = (i: Instance, act: Ctx["act"]) => ({
+  key: `${i.id}/fit`,
+  instance: i.id,
+  title: t("Matching mods to {version}", { version: i.versionId }),
+  iconUrl: null,
+  run: async () => {
+    const off = await api.fit(i.id);
+    if (!off) return "cancelled" as const;
+    void act(
+      async () => {},
+      off.length
+        ? t("Mods now match {version}. Turned off, no build for this version: {list}.", {
+            version: i.versionId,
+            list: off.join(", "),
+          })
+        : t("Mods now match {version}.", { version: i.versionId }),
+    );
     return "done" as const;
   },
 });
@@ -80,7 +103,7 @@ export function Mods() {
   const { jobs } = useQueue(queue);
   const [tab, setTab] = useState<Tab>("installed");
   const [items, setItems] = useState<Entry[]>([]);
-  const [links, setLinks] = useState<Record<string, string[]>>({});
+  const [links, setLinks] = useState<Links>(NO_LINKS);
   const [find, setFind] = useState("");
   const [updates, setUpdates] = useState<string[] | null>(null);
   const [only, setOnly] = useState<Installed | "all">("all");
@@ -95,6 +118,7 @@ export function Mods() {
     if (current.current === id) setItems(list);
   }, [id]);
   const { packs, have: havePacks, remove: removePack, locked } = usePacks(id ?? null, load);
+  const finished = jobs.filter((j) => j.instance === id && j.state === "done").length;
   // Склад увімкнених модів: коли він змінюється, залежності питаємо знову.
   const active = useMemo(() => items.flatMap((e) => (e.enabled ? e.file : [])).join("/"), [items]);
   useEffect(() => {
@@ -106,11 +130,11 @@ export function Mods() {
       () => {},
     );
     return () => void (live = false);
-  }, [id, active]);
+  }, [id, active, inst?.versionId, inst?.loader, finished]);
   useEffect(() => {
     setUpdates(null);
     setItems([]);
-    setLinks({});
+    setLinks(NO_LINKS);
     setFind("");
     void act(load);
     if (id)
@@ -119,7 +143,6 @@ export function Mods() {
         () => {},
       );
   }, [id, load, act]);
-  const finished = jobs.filter((j) => j.instance === id && j.state === "done").length;
   useEffect(() => {
     if (finished) void load().catch(() => {});
   }, [finished, load]);
@@ -136,7 +159,8 @@ export function Mods() {
       await job();
       await load();
     }, done);
-  const needed = (e: Entry) => (e.enabled && e.projectId && links[e.projectId]) || [];
+  const needed = (e: Entry) => (e.enabled && e.projectId && links.needs[e.projectId]) || [];
+  const wrong = items.filter((e) => e.enabled && links.wrong.includes(e.file));
   const names = (l: string[]) =>
     l.length > 2 ? t("{list} and {n} more", { list: l.slice(0, 2).join(", "), n: l.length - 2 }) : l.join(", ");
   const askDelete = (e: Entry) => {
@@ -224,6 +248,11 @@ export function Mods() {
                 {t("Check for updates")}
               </button>
             )}
+            {wrong.length > 0 && (
+              <button className="ghost warn" disabled={busy || locked} onClick={() => queue.add(fitJob(inst, act))}>
+                {t("Match to {version} ({n})", { version: inst.versionId, n: wrong.length })}
+              </button>
+            )}
             {updates && (
               <span className="note">{updates.length ? updates.join(", ") : t("Everything is up to date.")}</span>
             )}
@@ -280,6 +309,7 @@ export function Mods() {
                       <div className="grow">
                         <Name title={e.title} project={e.projectId} />
                         <span className="line">
+                          {wrong.includes(e) && <b className="bad">{t("Not for {version}", { version: inst.versionId })} · </b>}
                           {e.file}
                           {needed(e).length > 0 && ` · ${t("Needed by: {list}", { list: names(needed(e)) })}`}
                         </span>

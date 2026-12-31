@@ -5,6 +5,7 @@ pub mod diagnostics;
 pub mod download;
 pub mod ely;
 pub mod error;
+pub mod fit;
 pub mod injector;
 pub mod install;
 pub mod instances;

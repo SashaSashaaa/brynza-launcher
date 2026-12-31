@@ -1,7 +1,8 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { api } from "../api";
 import { useApp } from "../ctx";
 import { megabytes, percent } from "../lib";
+import { drawScene, SCENE_H, SCENE_W } from "../scene";
 import { t, tx } from "../i18n";
 
 const CELLS = 32;
@@ -79,16 +80,26 @@ export function Tabs<T extends string>({
   options,
   onChange,
   label,
+  off,
 }: {
   value: T;
   options: [T, string][];
+  /** Чому варіант недоступний; порожній рядок — недоступний без пояснення. */
+  off?: (v: T) => string | null;
   onChange: (v: T) => void;
   label: string;
 }) {
   return (
     <div className="tabs" role="group" aria-label={label}>
       {options.map(([id, name]) => (
-        <button key={id} type="button" aria-pressed={value === id} onClick={() => onChange(id)}>
+        <button
+          key={id}
+          type="button"
+          aria-pressed={value === id}
+          disabled={(off?.(id) ?? null) !== null}
+          title={off?.(id) || undefined}
+          onClick={() => onChange(id)}
+        >
           {name}
         </button>
       ))}
@@ -210,4 +221,13 @@ export function GetButton({
       <span>{text}</span>
     </button>
   );
+}
+
+export function SceneView({ seed, scene }: { seed: string; scene?: string | null }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const ctx = canvas.current?.getContext("2d");
+    if (ctx) drawScene(ctx, seed, scene);
+  }, [seed, scene]);
+  return <canvas ref={canvas} width={SCENE_W} height={SCENE_H} aria-hidden />;
 }

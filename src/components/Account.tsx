@@ -11,17 +11,9 @@ export function SignIn({ provider }: { provider: Provider }) {
 }
 
 function MicrosoftLogin() {
-  const { info, setAccount } = useApp();
+  const { setAccount } = useApp();
   const [code, setCode] = useState<DeviceCode | null>(null);
   const [error, setError] = useState<string | null>(null);
-  if (!info.microsoftEnabled)
-    return (
-      <p className="launch hint-line">
-        {t(
-          "Microsoft sign-in is ready in the code but is waiting for access to the Minecraft API. For now, play offline or through ely.by.",
-        )}
-      </p>
-    );
   const start = async () => {
     setError(null);
     try {

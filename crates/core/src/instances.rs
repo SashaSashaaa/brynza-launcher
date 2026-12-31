@@ -20,6 +20,16 @@ pub struct Instance {
     /// Час у грі, секунди; змінює лише [`Store::add_played`].
     #[serde(default)]
     pub played: i64,
+    /// Фон на головній сторінці; None — за назвою профілю.
+    #[serde(default)]
+    pub scene: Option<String>,
+}
+
+impl Instance {
+    /// Для чого підбираються моди: версія гри й завантажувач.
+    pub fn target(&self) -> String {
+        format!("{} {}", self.version_id, self.loader.map_or("", |l| l.id()))
+    }
 }
 
 pub fn now() -> i64 {
@@ -38,10 +48,11 @@ fn row(r: &Row) -> rusqlite::Result<Instance> {
         memory_mb: r.get(5)?,
         last_played: r.get(6)?,
         played: r.get(7)?,
+        scene: r.get(8)?,
     })
 }
 
-const COLS: &str = "id, name, version_id, loader, loader_version, memory_mb, last_played, played";
+const COLS: &str = "id, name, version_id, loader, loader_version, memory_mb, last_played, played, scene";
 
 impl Paths {
     pub fn instance(&self, id: &str) -> Result<PathBuf> {
@@ -71,10 +82,10 @@ impl Store {
             return Err(Error::Other("Enter a profile name.".into()));
         }
         self.db.execute(
-            "INSERT INTO instances (id, name, version_id, loader, loader_version, memory_mb, last_played)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            "INSERT INTO instances (id, name, version_id, loader, loader_version, memory_mb, last_played, scene)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
              ON CONFLICT(id) DO UPDATE SET name = ?2, version_id = ?3, loader = ?4,
-             loader_version = ?5, memory_mb = ?6, last_played = ?7",
+             loader_version = ?5, memory_mb = ?6, last_played = ?7, scene = ?8",
             params![
                 i.id,
                 i.name.trim(),
@@ -82,7 +93,8 @@ impl Store {
                 i.loader.map(|l| l.id()),
                 i.loader_version,
                 i.memory_mb,
-                i.last_played
+                i.last_played,
+                i.scene
             ],
         )?;
         Ok(())
@@ -115,8 +127,8 @@ impl Store {
         }
         self.put_instance(&copy)?;
         self.db.execute(
-            "INSERT INTO content (instance_id, project_id, version_id, title, kind, file, sha1, icon, pack)
-             SELECT ?1, project_id, version_id, title, kind, file, sha1, icon, pack FROM content WHERE instance_id = ?2",
+            "INSERT INTO content (instance_id, project_id, version_id, title, kind, file, sha1, icon, pack, target)
+             SELECT ?1, project_id, version_id, title, kind, file, sha1, icon, pack, target FROM content WHERE instance_id = ?2",
             [&copy.id, id],
         )?;
         self.db.execute(

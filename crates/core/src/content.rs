@@ -76,11 +76,13 @@ pub struct Found {
 #[derive(Debug, Clone, Deserialize)]
 pub(crate) struct Version {
     id: String,
-    project_id: String,
+    pub(crate) project_id: String,
     #[serde(default)]
     version_type: String,
     #[serde(default)]
     loaders: Vec<String>,
+    #[serde(default)]
+    game_versions: Vec<String>,
     files: Vec<VersionFile>,
     #[serde(default)]
     dependencies: Vec<Dependency>,
@@ -128,6 +130,9 @@ pub struct Entry {
     pub icon_url: Option<String>,
     #[serde(skip)]
     pub sha1: String,
+    /// [`Instance::target`] на час встановлення.
+    #[serde(skip)]
+    pub target: Option<String>,
 }
 
 impl Version {
@@ -137,6 +142,26 @@ impl Version {
             .iter()
             .filter(|d| d.dependency_type == "required")
             .map(|d| (d.project_id.as_ref(), d.version_id.as_ref()))
+    }
+    pub(crate) fn suits(&self, inst: &Instance) -> bool {
+        let ids = loader_ids(inst.loader);
+        self.game_versions.contains(&inst.version_id) && self.loaders.iter().any(|l| ids.contains(&l.as_str()))
+    }
+    /// Ця збірка на місце `e`.
+    pub(crate) fn item(&self, e: &Entry) -> Option<Item> {
+        let f = self.file()?;
+        single_name(&f.filename).ok()?;
+        Some(Item {
+            project_id: self.project_id.clone(),
+            version_id: self.id.clone(),
+            title: e.title.clone(),
+            kind: e.kind,
+            file: f.filename.clone(),
+            sha1: f.hashes.get("sha1")?.clone(),
+            url: f.url.clone(),
+            size: f.size,
+            icon: e.icon_url.clone(),
+        })
     }
     fn file(&self) -> Option<&VersionFile> {
         self.files.iter().find(|f| f.primary).or(self.files.first())
@@ -206,7 +231,7 @@ pub async fn search(
     parse("the Modrinth response", &dl.get_bytes(&url).await?)
 }
 
-async fn best(dl: &Downloader, project: &str, kind: Kind, inst: &Instance) -> Result<Option<Version>> {
+pub(crate) async fn best(dl: &Downloader, project: &str, kind: Kind, inst: &Instance) -> Result<Option<Version>> {
     let mut url = format!(
         "{API}/project/{project}/version?game_versions={}",
         enc(&json!([inst.version_id]))
@@ -249,7 +274,9 @@ pub async fn plan(
             )?),
             None => None,
         };
-        let v = match pinned {
+        // Названа автором збірка буває для іншої версії гри.
+        let id = pinned.as_ref().map_or(id, |v| v.project_id.clone());
+        let v = match pinned.filter(|v| v.suits(inst)) {
             Some(v) => v,
             None => best(dl, &id, kind, inst).await?.ok_or_else(|| {
                 Error::Other(format!(
@@ -296,7 +323,7 @@ pub async fn plan(
     Ok(out)
 }
 
-async fn titles(dl: &Downloader, items: &mut [Item]) -> Result<()> {
+pub(crate) async fn titles(dl: &Downloader, items: &mut [Item]) -> Result<()> {
     for chunk in items.chunks_mut(100) {
         let ids: Vec<_> = chunk
             .iter()
@@ -339,33 +366,45 @@ pub async fn icons(dl: &Downloader, ids: &[String]) -> Result<Vec<(String, Strin
     Ok(out)
 }
 
+/// Спершу все завантажує збоку: скасування не лишає в профілі двох версій одного мода.
 pub async fn fetch(dl: &Downloader, game_dir: &Path, items: &[Item], progress: &OnProgress) -> Result<()> {
+    let temp = Temp(game_dir.join(format!(".new-{}", new_id())));
+    let place = |root: &Path, i: &Item| safe_join(&root.join(i.kind.dir()), &i.file);
     let tasks = items
         .iter()
         .map(|i| {
             Ok(FileTask {
                 url: i.url.clone(),
-                path: safe_join(&game_dir.join(i.kind.dir()), &i.file)?,
+                path: place(&temp.0, i)?,
                 sha1: i.sha1.clone(),
                 size: i.size,
                 executable: false,
             })
         })
         .collect::<Result<_>>()?;
-    dl.ensure("Mods", tasks, Check::Full, progress).await
+    dl.ensure("Mods", tasks, Check::Full, progress).await?;
+    for i in items {
+        let (from, to) = (place(&temp.0, i)?, place(game_dir, i)?);
+        if !from.exists() {
+            continue; // той самий файл двічі у списку
+        }
+        std::fs::create_dir_all(game_dir.join(i.kind.dir())).map_err(Error::io(&to))?;
+        std::fs::rename(&from, &to).map_err(Error::io(&to))?;
+    }
+    Ok(())
 }
 
-pub async fn updates(dl: &Downloader, inst: &Instance, entries: &[Entry]) -> Result<Vec<Item>> {
-    let hashes: Vec<_> = entries
-        .iter()
-        .filter(|e| e.project_id.is_some() && e.enabled)
-        .map(|e| &e.sha1)
-        .collect();
+/// Найновіша збірка для версії профілю за sha1 наявного файлу.
+pub(crate) async fn latest(
+    dl: &Downloader,
+    inst: &Instance,
+    hashes: &[String],
+    extra: &[&'static str],
+) -> Result<HashMap<String, Version>> {
     if hashes.is_empty() {
-        return Ok(vec![]);
+        return Ok(HashMap::new());
     }
-    let mut loaders = loader_ids(inst.loader);
-    loaders.extend(["minecraft", "iris", "optifine"]);
+    let loaders = [&loader_ids(inst.loader)[..], extra].concat();
     let body = json!({"hashes": hashes, "algorithm": "sha1", "loaders": loaders, "game_versions": [inst.version_id]});
     let (status, bytes) = dl.post_json(&format!("{API}/version_files/update"), &body).await?;
     if status != 200 {
@@ -374,24 +413,20 @@ pub async fn updates(dl: &Downloader, inst: &Instance, entries: &[Entry]) -> Res
             status,
         });
     }
-    let map: HashMap<String, Version> = parse("the mod updates", &bytes)?;
+    parse("the mod updates", &bytes)
+}
+
+pub async fn updates(dl: &Downloader, inst: &Instance, entries: &[Entry]) -> Result<Vec<Item>> {
+    let hashes: Vec<_> = entries
+        .iter()
+        .filter(|e| e.project_id.is_some() && e.enabled)
+        .map(|e| e.sha1.clone())
+        .collect();
+    let map = latest(dl, inst, &hashes, &["minecraft", "iris", "optifine"]).await?;
     Ok(entries
         .iter()
-        .filter_map(|e| {
-            let (v, f) = map.get(&e.sha1).and_then(|v| Some((v, v.file()?)))?;
-            let sha1 = f.hashes.get("sha1")?;
-            (*sha1 != e.sha1 && single_name(&f.filename).is_ok()).then(|| Item {
-                project_id: v.project_id.clone(),
-                version_id: v.id.clone(),
-                title: e.title.clone(),
-                kind: e.kind,
-                file: f.filename.clone(),
-                sha1: sha1.clone(),
-                url: f.url.clone(),
-                size: f.size,
-                icon: e.icon_url.clone(),
-            })
-        })
+        .filter_map(|e| map.get(&e.sha1)?.item(e))
+        .filter(|i| entries.iter().all(|e| e.sha1 != i.sha1))
         .collect())
 }
 
@@ -407,9 +442,10 @@ impl Store {
                 let _ = std::fs::remove_file(game_dir.join(i.kind.dir()).join(f));
             }
             self.db.execute(
-                "INSERT OR REPLACE INTO content (instance_id, project_id, version_id, title, kind, file, sha1, icon, pack)
+                "INSERT OR REPLACE INTO content (instance_id, project_id, version_id, title, kind, file, sha1, icon, pack, target)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
-                   (SELECT pack FROM content WHERE instance_id = ?1 AND project_id = ?2))",
+                   (SELECT pack FROM content WHERE instance_id = ?1 AND project_id = ?2),
+                   (SELECT version_id || ' ' || COALESCE(loader, '') FROM instances WHERE id = ?1))",
                 params![
                     instance,
                     i.project_id,
@@ -427,12 +463,12 @@ impl Store {
 
     /// Те, що справді лежить у папках профілю, з назвами з бази.
     pub fn content(&self, game_dir: &Path, instance: &str) -> Result<Vec<Entry>> {
-        type Known = (String, String, String, Option<String>);
+        type Known = (String, String, String, Option<String>, Option<String>);
         let known: HashMap<String, Known> = self
             .db
-            .prepare("SELECT file, project_id, title, sha1, icon FROM content WHERE instance_id = ?1")?
+            .prepare("SELECT file, project_id, title, sha1, icon, target FROM content WHERE instance_id = ?1")?
             .query_map([instance], |r| {
-                Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+                Ok((r.get(0)?, (r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?)))
             })?
             .collect::<rusqlite::Result<_>>()?;
         let mut out = Vec::new();
@@ -452,6 +488,7 @@ impl Store {
                     project_id: info.as_ref().map(|i| i.0.clone()),
                     title: info.as_ref().map_or_else(|| file.clone(), |i| i.1.clone()),
                     icon_url: info.as_ref().and_then(|i| i.3.clone()),
+                    target: info.as_ref().and_then(|i| i.4.clone()),
                     sha1: info.map(|i| i.2).unwrap_or_default(),
                     kind,
                     file,
@@ -683,6 +720,7 @@ pub async fn import_pack(
             memory_mb: None,
             last_played: None,
             played: 0,
+            scene: None,
         },
     };
     let have = into.map_or(&[][..], |i| i.1);

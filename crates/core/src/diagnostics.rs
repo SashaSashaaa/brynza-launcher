@@ -37,7 +37,7 @@ const RULES: &[(&str, &str, &str)] = &[
     (
         r"Incompatible mods? (?:set|found)|Some of your mods are incompatible",
         "Mods conflict with each other or with the game version",
-        "Update your mods. If that does not help, disable the most recently added ones one by one.",
+        "If “Mods” shows a “Match to…” button, press it. If that does not help, disable the most recently added mods one by one.",
     ),
     (
         r"UnsupportedClassVersionError|has been compiled by a more recent version of the Java",
