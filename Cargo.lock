@@ -365,7 +365,7 @@ dependencies = [
 
 [[package]]
 name = "brynza-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "flate2",
@@ -389,7 +389,7 @@ dependencies = [
 
 [[package]]
 name = "brynza-launcher"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "brynza-core",

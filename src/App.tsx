@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   on,
@@ -16,6 +16,7 @@ import logo from "./assets/logo.svg";
 import { Accounts } from "./components/Accounts";
 import { Instances } from "./components/Instances";
 import { Journal } from "./components/Journal";
+import { NavIcon } from "./components/NavIcon";
 import { Mods } from "./components/Mods";
 import { Notice } from "./components/Notice";
 import { Play } from "./components/Play";
@@ -250,10 +251,14 @@ export default function App() {
             </span>
           </div>
           {PAGES.map(([id, label]) => (
-            <button key={id} className="nav" aria-current={(page === "accounts" ? "play" : page) === id ? "page" : undefined} onClick={() => go(id)}>
-              {t(label)}
-              {id === "mods" && total !== null && <span className="nav-load">{total}%</span>}
-            </button>
+            <Fragment key={id}>
+              {(id === "instances" || id === "journal") && <i className="nav-line" />}
+              <button className={`nav nav-${id}`} aria-current={(page === "accounts" ? "play" : page) === id ? "page" : undefined} onClick={() => go(id)}>
+                <NavIcon id={id} />
+                <span>{t(label)}</span>
+                {id === "mods" && total !== null && <span className="nav-load">{total}%</span>}
+              </button>
+            </Fragment>
           ))}
           <div className="side-foot">
             {update && (
