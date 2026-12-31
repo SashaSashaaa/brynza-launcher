@@ -1,9 +1,9 @@
 import { useState, type FormEvent } from "react";
-import { api, type Profile } from "../api";
+import { api, type Account } from "../api";
 import { errorText } from "../lib";
 import { t } from "../i18n";
 
-export function ElyLogin({ onLogin }: { onLogin: (p: Profile) => void }) {
+export function ElyLogin({ onLogin }: { onLogin: (a: Account) => void }) {
   const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState<string | null>(null);
@@ -15,24 +15,24 @@ export function ElyLogin({ onLogin }: { onLogin: (p: Profile) => void }) {
     setBusy(true);
     setError(null);
     try {
-      const profile = await api.elyLogin(login, password, code ?? "");
-      if (profile) onLogin(profile);
-      else setCode("");
+      const account = await api.elyLogin(login, password, code ?? "");
+      if (account) return onLogin(account);
+      setCode("");
     } catch (err) {
       setError(errorText(err));
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
 
   return (
-    <form className="launch login" onSubmit={(e) => void submit(e)}>
+    <form className="acc-form" onSubmit={(e) => void submit(e)}>
       <div className="field">
         <label htmlFor="ely-login">{t("Nickname or email")}</label>
         <input
           id="ely-login"
           value={login}
           required
+          autoFocus
           autoComplete="username"
           spellCheck={false}
           autoCapitalize="off"
@@ -74,7 +74,7 @@ export function ElyLogin({ onLogin }: { onLogin: (p: Profile) => void }) {
           />
         </div>
       )}
-      <button className="block" disabled={busy}>
+      <button className="block small" disabled={busy}>
         {busy ? t("Signing in…") : t("Sign in")}
       </button>
     </form>

@@ -240,7 +240,7 @@ input[aria-invalid="true"] {
   position: relative;
   /* Стала висота: вміст вкладок нижче не рухає малюнок. */
   flex: none;
-  height: max(190px, 100vh - 432px);
+  height: max(180px, 100vh - 385px);
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
@@ -307,6 +307,172 @@ input[aria-invalid="true"] {
 }
 .who {
   font: 400 24px/1.4 var(--pixel);
+}
+.who-icon {
+  flex: none;
+  color: var(--muted);
+}
+.who-pick {
+  position: relative;
+}
+.who-pick button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 7px 34px 7px 10px;
+  text-align: left;
+  background: none;
+  border: 0;
+}
+.who-pick button span,
+.acc-list button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.who-pick .who-now {
+  height: 46px;
+  font-weight: 600;
+  background:
+    linear-gradient(45deg, transparent 50%, var(--muted) 50%) right 17px center / 6px 6px no-repeat,
+    linear-gradient(135deg, var(--muted) 50%, transparent 50%) right 11px center / 6px 6px no-repeat,
+    var(--raised);
+  border: 2px solid var(--line);
+}
+.who-now:hover:not(:disabled),
+.who-now[aria-expanded="true"] {
+  border-color: var(--muted);
+}
+.who-pick ul {
+  position: absolute;
+  z-index: 4;
+  top: calc(100% - 2px);
+  left: 0;
+  right: 0;
+  max-height: 206px;
+  overflow-y: auto;
+  background: var(--raised);
+  border: 2px solid var(--muted);
+}
+.who-pick li:last-child {
+  position: sticky;
+  bottom: 0;
+  background: var(--raised);
+  border-top: 1px solid var(--line);
+}
+.who-pick li button:hover,
+.who-pick li button:focus-visible {
+  background: var(--line);
+  outline: 0;
+}
+.who-pick [aria-current] {
+  box-shadow: inset 4px 0 0 var(--lamp);
+}
+.acc {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 20px;
+  flex: 1;
+  max-height: 460px;
+  min-height: 330px;
+}
+.acc-list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 2px solid var(--line);
+}
+.acc-list ul {
+  flex: 1;
+  overflow-y: auto;
+}
+.acc-list li button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  text-align: left;
+  font-weight: 600;
+  background: none;
+  border: 0;
+}
+.acc-list li button:hover:not(:disabled) {
+  background: var(--raised);
+}
+.acc-list li button:focus-visible {
+  outline-offset: -2px;
+}
+.acc-list [aria-pressed="true"] {
+  background: var(--raised);
+  box-shadow: inset 4px 0 0 var(--lamp);
+}
+.acc-list footer {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+  border-top: 2px solid var(--line);
+}
+.acc-list .tip {
+  left: -2px;
+  right: auto;
+}
+.acc-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  min-height: 0;
+  padding: 16px 20px;
+  overflow-y: auto;
+  border: 2px solid var(--line);
+}
+.acc-panel h2 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  font: 400 24px/1.2 var(--pixel);
+}
+.acc-panel .tip {
+  display: none;
+}
+.acc-panel p:not(.note) {
+  color: var(--muted);
+}
+.acc-ways,
+.acc-form {
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+  width: 100%;
+}
+.acc-form {
+  gap: 14px;
+}
+.acc-form .field {
+  width: 100%;
+}
+.acc-ways .ghost {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  text-align: left;
+}
+.acc-ways .ghost:disabled svg {
+  opacity: 0.45;
+}
+.acc-ways small {
+  display: block;
+}
+.acc-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
 }
 .launch .field {
   flex: 1;

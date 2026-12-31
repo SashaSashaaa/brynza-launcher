@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { api } from "../api";
+import { api, type Provider } from "../api";
 import { useApp } from "../ctx";
 import { megabytes, percent } from "../lib";
 import { drawScene, SCENE_H, SCENE_W } from "../scene";
@@ -132,6 +132,9 @@ export function Icon({ url, size = 44 }: { url: string | null; size?: number }) 
 }
 
 const GLYPHS = {
+  add: "M4 1h2v3h3v2H6v3H4V6H1V4h3z",
+  home: "M4 0h2v1h1v1h1v1h1v1h1v2H9v4H6V7H4v3H1V6H0V4h1V3h1V2h1V1h1z",
+  back: "M4 1h2v2H5v1h5v2H5v1h1v2H4V8H3V7H2V6H1V4h1V3h1V2h1z",
   edit: "M7 0h2v1h1v2H9v1H8V3H7V2H6V1h1zM5 2h1v1h1v1h1v1H7v1H6v1H5v1H4v1H3v1H0V7h1V6h1V5h1V4h1V3h1z",
   copy: "M0 0h7v2H6V1H1v5h1v1H0zM3 3h7v7H3zM4 4v5h5V4z",
   export: "M4 0h2v1h1v1h1v1H6v4H4V3H2V2h1V1h1zM0 6h1v3h8V6h1v4H0z",
@@ -143,6 +146,29 @@ const GLYPHS = {
   retry: "M3 1h4v1H3zM7 2h1V0h2v5H5V3h2zM2 2h1v1H2zM1 3h1v4H1zM2 7h1v1H2zM3 8h4v1H3zM7 7h1v1H7z",
   wait: "M2 0h6v2H7v2H6v2h1v2h1v2H2V8h1V6h1V4H3V2H2z",
 };
+
+/** Знак входу: літера ely.by, квадрати Microsoft або силует. */
+export function ProviderIcon({ provider, size = 26 }: { provider: Provider; size?: number }) {
+  return (
+    <svg className="who-icon" width={size} height={size} viewBox="0 0 12 12" shapeRendering="crispEdges" aria-hidden>
+      {provider === "ely" ? (
+        <>
+          <path fill="#207e5c" d="M0 0h12v12H0z" />
+          <path fill="#fff" d="M4 2h5v2H6v1h2v2H6v1h3v2H4z" />
+        </>
+      ) : provider === "microsoft" ? (
+        <>
+          <path fill="#f25022" d="M1 1h4.5v4.5H1z" />
+          <path fill="#7fba00" d="M6.5 1H11v4.5H6.5z" />
+          <path fill="#00a4ef" d="M1 6.5h4.5V11H1z" />
+          <path fill="#ffb900" d="M6.5 6.5H11V11H6.5z" />
+        </>
+      ) : (
+        <path fill="currentColor" d="M4 1h4v1h1v4H8v1H4V6H3V2h1zM3 8h6v1h1v2H2V9h1z" />
+      )}
+    </svg>
+  );
+}
 
 /** Дія-іконка з підписом при наведенні; `ask` — перше натискання лише перепитує. */
 export function Act({

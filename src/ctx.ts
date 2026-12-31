@@ -1,15 +1,16 @@
 import { createContext, useContext } from "react";
 import type { Queue } from "./queue";
-import type { Instance, Outcome, Profile, Progress, Provider, Settings, Startup, VersionList } from "./api";
+import type { Account, Instance, Outcome, Progress, Settings, Startup, VersionList } from "./api";
 
 export type Phase = "idle" | "working" | "running";
-export type Page = "play" | "instances" | "mods" | "skins" | "worlds" | "journal" | "settings";
+export type Page = "play" | "accounts" | "instances" | "mods" | "skins" | "worlds" | "journal" | "settings";
 export type Ctx = {
   info: Startup;
   settings: Settings;
   change: (p: Partial<Settings>) => void;
-  accounts: Partial<Record<Provider, Profile | null>>;
-  setAccount: (p: Provider, v: Profile | null) => void;
+  accounts: Account[];
+  account: Account | null;
+  setAccounts: (f: (all: Account[]) => Account[]) => void;
   list: VersionList | null;
   listError: string | null;
   retry: () => void;

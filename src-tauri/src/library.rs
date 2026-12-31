@@ -1,6 +1,7 @@
 use crate::{cancellable, idle, progress_sink, text, App, CmdResult, Outcome};
 use base64::Engine;
 use brynza_core::{
+    accounts::Provider,
     content::{self, Entry, Found, Item, Kind},
     diagnostics::{self, Advice},
     fit::{self, Fit, Links},
@@ -8,7 +9,6 @@ use brynza_core::{
     loaders::{self, Loader},
     maps::{self, Added, Schematic},
     packs::Pack,
-    settings::Provider,
     skins::{self, Skin},
     worlds::{self, World},
     Error,
@@ -628,7 +628,7 @@ pub fn skin_template(app: State<'_, App>, slim: bool) -> CmdResult<String> {
 /// Повертає пояснення, що сталося: для кожного входу шлях свій.
 #[tauri::command]
 pub async fn skin_apply(handle: AppHandle, app: State<'_, App>, id: String, instance: String) -> CmdResult<String> {
-    let (skin, mut settings, inst) = {
+    let (skin, mut settings, inst, account) = {
         let store = app.store.lock().unwrap();
         let skin = store
             .skins(&app.installer.paths)
@@ -639,15 +639,16 @@ pub async fn skin_apply(handle: AppHandle, app: State<'_, App>, id: String, inst
             skin.ok_or("Skin not found.")?,
             store.load().map_err(text)?,
             store.instance(&instance).map_err(text)?,
+            store.account().map_err(text)?,
         )
     };
     let png = std::fs::read(skins::file(&app.installer.paths, &id).map_err(text)?).map_err(|e| e.to_string())?;
-    match settings.provider {
-        Provider::Microsoft => {
-            crate::microsoft_skin(&app, png, skin.slim).await.map_err(text)?;
+    match account.map_or((Provider::Offline, None), |a| (a.provider, Some(a))) {
+        (Provider::Microsoft, Some(a)) => {
+            crate::microsoft_skin(&app, a, png, skin.slim).await.map_err(text)?;
             Ok("The skin was applied to your Microsoft account.".into())
         }
-        Provider::Ely => {
+        (Provider::Ely, _) => {
             if skin_export(handle.clone(), app, id, skin.name)? {
                 crate::open_site(handle, "ely-skins".into())?;
                 Ok("ely.by accepts skins only through its site: upload the saved file there.".into())
@@ -655,7 +656,7 @@ pub async fn skin_apply(handle: AppHandle, app: State<'_, App>, id: String, inst
                 Ok("Cancelled.".into())
             }
         }
-        Provider::Offline => {
+        _ => {
             if inst.loader.is_none() {
                 return Err("To see your skin in singleplayer you need the CustomSkinLoader mod. Choose a profile with Fabric, Quilt, Forge or NeoForge.".into());
             }

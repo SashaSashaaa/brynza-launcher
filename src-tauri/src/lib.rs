@@ -2,6 +2,7 @@ mod library;
 mod secrets;
 
 use brynza_core::{
+    accounts::{Account, Provider},
     auth,
     download::{Check, OnProgress},
     ely::{Ely, Profile, Ready, Tokens},
@@ -12,7 +13,7 @@ use brynza_core::{
     microsoft::{self, DeviceCode, Microsoft},
     paths::Paths,
     platform::{Arch, Os},
-    settings::{Provider, Settings, Store},
+    settings::{Settings, Store},
     skins,
     versions::Latest,
     Error,
@@ -56,8 +57,7 @@ fn text(e: Error) -> String {
 #[serde(rename_all = "camelCase")]
 struct Startup {
     settings: Settings,
-    ely: Option<Profile>,
-    microsoft: Option<Profile>,
+    accounts: Vec<Account>,
     microsoft_enabled: bool,
     os: Os,
     arch: Arch,
@@ -103,8 +103,7 @@ fn startup(app: State<'_, App>) -> CmdResult<Startup> {
     sys.refresh_memory();
     let store = app.store.lock().unwrap();
     Ok(Startup {
-        ely: store.profile(Provider::Ely).map_err(text)?,
-        microsoft: store.profile(Provider::Microsoft).map_err(text)?,
+        accounts: store.accounts().map_err(text)?,
         microsoft_enabled: microsoft::CLIENT_ID.is_some_and(|c| !c.is_empty()),
         settings: store.load().map_err(text)?,
         os: app.installer.target.os,
@@ -179,10 +178,12 @@ fn note(handle: &AppHandle, level: &str, text: String) {
 }
 
 /// `true` — сервіс входу відповів; інакше гра піде офлайн під тим самим ніком.
-async fn account_session(app: &App, provider: Provider) -> Result<(auth::Session, bool), Error> {
-    let profile = app.store.lock().unwrap().profile(provider)?;
-    let profile = profile.ok_or_else(|| Error::Auth("Sign in to your account first.".into()))?;
-    let key = format!("{}:{}", provider.key(), profile.uuid);
+async fn account_session(app: &App, account: Account) -> Result<(auth::Session, bool), Error> {
+    let Account {
+        id: key,
+        provider,
+        profile,
+    } = account;
     let dl = &app.installer.downloader;
     let ready = if provider == Provider::Microsoft {
         let tokens: microsoft::Tokens = secrets::get(&key)?.ok_or(Error::SessionExpired)?;
@@ -199,15 +200,15 @@ async fn account_session(app: &App, provider: Provider) -> Result<(auth::Session
         Ready::Unreachable(s) => Ok((s, false)),
         Ready::Online(s, fresh) => {
             if fresh != profile {
-                app.store.lock().unwrap().set_profile(provider, Some(&fresh))?;
+                app.store.lock().unwrap().put_account(&Account::new(provider, fresh))?;
             }
             Ok((s, true))
         }
     }
 }
 
-async fn microsoft_skin(app: &App, png: Vec<u8>, slim: bool) -> Result<(), Error> {
-    match account_session(app, Provider::Microsoft).await? {
+async fn microsoft_skin(app: &App, account: Account, png: Vec<u8>, slim: bool) -> Result<(), Error> {
+    match account_session(app, account).await? {
         (s, true) => {
             Microsoft::new(&app.installer.downloader)?
                 .upload_skin(&s.access_token, png, slim)
@@ -231,19 +232,38 @@ async fn ms_start(app: State<'_, App>) -> CmdResult<DeviceCode> {
 }
 
 #[tauri::command]
-async fn ms_wait(app: State<'_, App>) -> CmdResult<Option<Profile>> {
+async fn ms_wait(app: State<'_, App>) -> CmdResult<Option<Account>> {
     let code = app.device.lock().unwrap().take().ok_or("Start signing in again.")?;
     let ms = Microsoft::new(&app.installer.downloader).map_err(text)?;
     let Some((profile, tokens)) = cancellable(&app.task, ms.wait(&code)).await? else {
         return Ok(None);
     };
-    secrets::set(&format!("microsoft:{}", profile.uuid), &tokens).map_err(text)?;
-    app.store
-        .lock()
-        .unwrap()
-        .set_profile(Provider::Microsoft, Some(&profile))
-        .map_err(text)?;
-    Ok(Some(profile))
+    signed_in(&app, Provider::Microsoft, profile, &tokens)
+}
+
+fn signed_in(
+    app: &App,
+    provider: Provider,
+    profile: Profile,
+    tokens: &impl serde::Serialize,
+) -> CmdResult<Option<Account>> {
+    let a = Account::new(provider, profile);
+    secrets::set(&a.id, tokens).map_err(text)?;
+    app.store.lock().unwrap().put_account(&a).map_err(text)?;
+    Ok(Some(a))
+}
+
+/// Додає нік без пароля або міняє ним `old`.
+#[tauri::command(async)]
+fn account_offline(app: State<'_, App>, name: String, old: Option<String>) -> CmdResult<Account> {
+    let a = Account::offline(&name).map_err(text)?;
+    let store = app.store.lock().unwrap();
+    match old {
+        Some(old) => store.rename_offline(&old, &a),
+        None => store.put_account(&a),
+    }
+    .map_err(text)?;
+    Ok(a)
 }
 
 /// `None` — потрібен код двофакторного захисту.
@@ -253,38 +273,32 @@ async fn ely_login(
     login: String,
     password: String,
     code: Option<String>,
-) -> CmdResult<Option<Profile>> {
+) -> CmdResult<Option<Account>> {
     let code = code.filter(|c| !c.trim().is_empty());
     let client = auth::random_token();
     let ely = Ely::new(&app.installer.downloader);
     match ely.login(&login, &password, code.as_deref(), &client).await {
         Err(Error::TwoFactorRequired) => Ok(None),
         Err(e) => Err(text(e)),
-        Ok((profile, tokens)) => {
-            secrets::set(&format!("ely:{}", profile.uuid), &tokens).map_err(text)?;
-            app.store
-                .lock()
-                .unwrap()
-                .set_profile(Provider::Ely, Some(&profile))
-                .map_err(text)?;
-            Ok(Some(profile))
-        }
+        Ok((profile, tokens)) => signed_in(&app, Provider::Ely, profile, &tokens),
     }
 }
 
 #[tauri::command]
-async fn logout(app: State<'_, App>, provider: Provider) -> CmdResult<()> {
-    let profile = app.store.lock().unwrap().profile(provider).map_err(text)?;
-    if let Some(p) = profile {
-        let key = format!("{}:{}", provider.key(), p.uuid);
-        if provider == Provider::Ely {
-            if let Ok(Some(tokens)) = secrets::get::<Tokens>(&key) {
-                let _ = Ely::new(&app.installer.downloader).logout(&tokens).await;
-            }
+async fn account_remove(app: State<'_, App>, id: String) -> CmdResult<()> {
+    let all = app.store.lock().unwrap().accounts().map_err(text)?;
+    let Some(a) = all.into_iter().find(|a| a.id == id) else {
+        return Ok(());
+    };
+    if a.provider == Provider::Ely {
+        if let Ok(Some(tokens)) = secrets::get::<Tokens>(&id) {
+            let _ = Ely::new(&app.installer.downloader).logout(&tokens).await;
         }
-        secrets::delete(&key).map_err(text)?;
     }
-    app.store.lock().unwrap().set_profile(provider, None).map_err(text)
+    if a.provider != Provider::Offline {
+        secrets::delete(&id).map_err(text)?;
+    }
+    app.store.lock().unwrap().remove_account(&id).map_err(text)
 }
 
 /// Новіший випуск лаунчера, якщо він є.
@@ -321,10 +335,13 @@ async fn play(handle: AppHandle, app: State<'_, App>, instance_id: String) -> Cm
     let game_dir = app.installer.paths.instance(&instance_id).map_err(text)?;
     let inst = &app.installer;
     let mut jar = None;
-    let session = match settings.provider {
-        Provider::Offline => auth::offline_session(&settings.nickname).map_err(text)?,
-        provider => match account_session(&app, provider).await.map_err(text)? {
-            (session, true) if provider == Provider::Ely => {
+    let account = app.store.lock().unwrap().account().map_err(text)?;
+    let account = account.ok_or("Add an account first.")?;
+    let ely = account.provider == Provider::Ely;
+    let session = match account.provider {
+        Provider::Offline => auth::offline_session(&account.profile.name).map_err(text)?,
+        _ => match account_session(&app, account).await.map_err(text)? {
+            (session, true) if ely => {
                 jar = Some(
                     injector::Agent::prepare(&inst.paths, &inst.downloader)
                         .await
@@ -535,7 +552,8 @@ pub fn run() {
             open_game_folder,
             open_site,
             ely_login,
-            logout,
+            account_remove,
+            account_offline,
             ms_start,
             ms_wait,
             check_update,

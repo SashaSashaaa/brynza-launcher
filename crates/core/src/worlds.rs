@@ -95,14 +95,16 @@ pub fn backup(paths: &Paths, inst: &str, world: &str) -> Result<String> {
     if !dir.join("level.dat").is_file() {
         return Err(Error::Other("World not found.".into()));
     }
-    let ms = std::time::SystemTime::now()
+    let mut ms = std::time::SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
+    let to = backups_dir(paths, inst, world)?;
+    while to.join(format!("{ms}.zip")).exists() {
+        ms += 1;
+    }
     let file = format!("{ms}.zip");
     let skip = HashSet::from(["world/session.lock".to_string()]);
-    write_zip(&backups_dir(paths, inst, world)?.join(&file), |z, o| {
-        add_tree(z, o, &dir, "world", "", &skip)
-    })?;
+    write_zip(&to.join(&file), |z, o| add_tree(z, o, &dir, "world", "", &skip))?;
     Ok(file)
 }
 

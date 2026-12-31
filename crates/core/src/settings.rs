@@ -1,4 +1,4 @@
-use crate::ely::Profile;
+use crate::accounts;
 use crate::{Error, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -7,32 +7,13 @@ use std::path::Path;
 pub const MIN_MEMORY_MB: u32 = 1024;
 pub const MAX_MEMORY_MB: u32 = 32768;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Provider {
-    #[default]
-    Offline,
-    Ely,
-    Microsoft,
-}
-
-impl Provider {
-    pub fn key(self) -> &'static str {
-        match self {
-            Provider::Offline => "offline",
-            Provider::Ely => "ely",
-            Provider::Microsoft => "microsoft",
-        }
-    }
-}
-
 /// Токенів тут немає й не буде: вони зберігатимуться лише в системному сховищі.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub lang: String,
-    pub provider: Provider,
-    pub nickname: String,
+    /// Вибраний акаунт, див. [`accounts::Account::id`].
+    pub account: Option<String>,
     pub instance_id: Option<String>,
     pub skin_id: Option<String>,
     pub version_id: Option<String>,
@@ -48,8 +29,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             lang: "en".into(),
-            provider: Provider::Offline,
-            nickname: String::new(),
+            account: None,
             instance_id: None,
             skin_id: None,
             version_id: None,
@@ -136,6 +116,9 @@ impl Store {
                  COMMIT;",
             )?;
         }
+        if version < 7 {
+            accounts::migrate(&db)?;
+        }
         Ok(Store { db })
     }
 
@@ -145,25 +128,6 @@ impl Store {
             .query_row("SELECT value FROM settings WHERE key = 'app'", [], |r| r.get(0))
             .optional()?;
         Ok(raw.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default())
-    }
-
-    pub fn profile(&self, p: Provider) -> Result<Option<Profile>> {
-        let raw: Option<String> = self
-            .db
-            .query_row("SELECT value FROM settings WHERE key = ?1", [p.key()], |r| r.get(0))
-            .optional()?;
-        Ok(raw.and_then(|s| serde_json::from_str(&s).ok()))
-    }
-
-    pub fn set_profile(&self, provider: Provider, profile: Option<&Profile>) -> Result<()> {
-        match profile {
-            Some(p) => self.put(provider.key(), p),
-            None => {
-                self.db
-                    .execute("DELETE FROM settings WHERE key = ?1", [provider.key()])?;
-                Ok(())
-            }
-        }
     }
 
     fn put(&self, key: &str, value: &impl Serialize) -> Result<()> {
@@ -181,7 +145,6 @@ impl Store {
 
     pub fn save(&self, settings: &Settings) -> Result<Settings> {
         let mut s = settings.clone();
-        s.nickname = s.nickname.trim().to_string();
         s.memory_mb = s.memory_mb.clamp(MIN_MEMORY_MB, MAX_MEMORY_MB);
         s.java_path = s.java_path.map(|p| p.trim().to_string()).filter(|p| !p.is_empty());
         self.put("app", &s)?;
@@ -198,21 +161,19 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("sub/a.db");
         let s = Settings {
-            nickname: " Taras ".into(),
             memory_mb: 1,
             java_path: Some("  ".into()),
             ..Default::default()
         };
         Store::open(&path).unwrap().save(&s).unwrap();
         let got = Store::open(&path).unwrap().load().unwrap();
-        assert_eq!(got.nickname, "Taras");
         assert_eq!(got.memory_mb, MIN_MEMORY_MB);
         assert_eq!(got.java_path, None);
     }
 
     #[test]
     fn old_settings_get_defaults_for_new_fields() {
-        let s: Settings = serde_json::from_str(r#"{"nickname":"abc"}"#).unwrap();
+        let s: Settings = serde_json::from_str(r#"{"lang":"uk"}"#).unwrap();
         assert_eq!(s.memory_mb, 2048);
     }
 }

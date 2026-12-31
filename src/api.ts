@@ -6,11 +6,11 @@ export type Provider = "offline" | "ely" | "microsoft";
 export type Loader = "fabric" | "quilt" | "forge" | "neoforge";
 export type Kind = "mod" | "resourcepack" | "shader" | "modpack";
 export type Outcome = "done" | "cancelled";
-export type Profile = { uuid: string; name: string };
+export type Account = { id: string; provider: Provider; uuid: string; name: string };
 export type Settings = {
   lang: Lang;
-  provider: Provider;
-  nickname: string;
+  /** Вибраний акаунт; якщо його вже немає — перший у списку. */
+  account: string | null;
   instanceId: string | null;
   skinId: string | null;
   versionId: string | null;
@@ -23,8 +23,7 @@ export type Settings = {
 };
 export type Startup = {
   settings: Settings;
-  ely: Profile | null;
-  microsoft: Profile | null;
+  accounts: Account[];
   microsoftEnabled: boolean;
   os: "macos" | "windows" | "linux";
   arch: string;
@@ -100,10 +99,12 @@ export const api = {
   openGameFolder: (id: string) => invoke<void>("open_game_folder", { id }),
   openSite: (site: Site) => invoke<void>("open_site", { site }),
   elyLogin: (login: string, password: string, code: string) =>
-    invoke<Profile | null>("ely_login", { login, password, code }),
+    invoke<Account | null>("ely_login", { login, password, code }),
   msStart: () => invoke<DeviceCode>("ms_start"),
-  msWait: () => invoke<Profile | null>("ms_wait"),
-  logout: (provider: Provider) => invoke<void>("logout", { provider }),
+  msWait: () => invoke<Account | null>("ms_wait"),
+  /** `old` — акаунт, який отримає новий нік; без нього додається ще один. */
+  offline: (name: string, old: string | null) => invoke<Account>("account_offline", { name, old }),
+  removeAccount: (id: string) => invoke<void>("account_remove", { id }),
   checkUpdate: () => invoke<string | null>("check_update"),
   instances: () => invoke<Instance[]>("instances"),
   saveInstance: (instance: Instance) => invoke<Instance>("save_instance", { instance }),

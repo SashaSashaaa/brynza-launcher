@@ -24,7 +24,8 @@ function Thumb({ skin }: { skin: Skin }) {
 }
 
 export function Skins() {
-  const { settings, change, inst, act, phase } = useApp();
+  const { settings, change, account, inst, act, phase } = useApp();
+  const provider = account?.provider ?? "offline";
   const [skins, setSkins] = useState<Skin[] | null>(null);
   const [picked, setPicked] = useState<string | null>(settings.skinId);
   const [query, setQuery] = useState("");
@@ -137,7 +138,7 @@ export function Skins() {
               <option value="classic">{t("Classic: wide arms")}</option>
               <option value="slim">{t("Slim: thin arms")}</option>
             </select>
-            {settings.provider === "offline" && <InstancePicker />}
+            {provider === "offline" && <InstancePicker />}
             <button
               className="block small"
               disabled={!inst || phase !== "idle"}
@@ -145,18 +146,18 @@ export function Skins() {
                 inst &&
                 void act(async () => {
                   setNote(await api.applySkin(skin.id, inst.id));
-                  if (settings.provider === "offline") change({ skinId: skin.id });
+                  if (provider === "offline") change({ skinId: skin.id });
                 })
               }
             >
-              {settings.provider === "ely" ? t("Apply on ely.by") : t("Apply")}
+              {provider === "ely" ? t("Apply on ely.by") : t("Apply")}
             </button>
             {note ? (
               <p className="note" role="status">
                 {note}
               </p>
             ) : (
-              settings.provider === "offline" && (
+              provider === "offline" && (
                 <p className="note">
                   {t(
                     "For offline play the launcher will install the CustomSkinLoader mod. Server plugins may show a different skin.",

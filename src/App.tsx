@@ -2,18 +2,18 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import {
   api,
   on,
+  type Account,
   type Advice,
   type Exit,
   type Instance,
   type LogLine,
-  type Profile,
   type Progress,
-  type Provider,
   type Settings,
   type Startup,
   type VersionList,
 } from "./api";
 import logo from "./assets/logo.svg";
+import { Accounts } from "./components/Accounts";
 import { Instances } from "./components/Instances";
 import { Journal } from "./components/Journal";
 import { Mods } from "./components/Mods";
@@ -43,7 +43,7 @@ const queue = new Queue(() => void api.cancelQueue());
 export default function App() {
   const [info, setInfo] = useState<Startup | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
-  const [accounts, setAccounts] = useState<Partial<Record<Provider, Profile | null>>>({});
+  const [accounts, setAccounts] = useState<Account[]>([]);
   const [list, setList] = useState<VersionList | null>(null);
   const [listError, setListError] = useState<string | null>(null);
   const [instances, setInstances] = useState<Instance[] | null>(null);
@@ -78,10 +78,8 @@ export default function App() {
   useEffect(() => {
     api.startup().then((s) => {
       setInfo(s);
-      // Вкладка Microsoft недоступна, тож збережений вибір повертаємо на робочу.
-      const stuck = s.settings.provider === "microsoft" && !s.microsoftEnabled;
-      setSettings(stuck ? { ...s.settings, provider: s.ely ? "ely" : "offline" } : s.settings);
-      setAccounts({ ely: s.ely, microsoft: s.microsoft });
+      setSettings(s.settings);
+      setAccounts(s.accounts);
       if (s.gameRunning) setPhase("running");
     }, fail);
     void reload().catch(fail);
@@ -212,6 +210,8 @@ export default function App() {
         settings,
         change,
         accounts,
+        account: accounts.find((a) => a.id === settings.account) ?? accounts[0] ?? null,
+        setAccounts,
         list,
         listError,
         retry: () => void retry(),
@@ -224,7 +224,6 @@ export default function App() {
         act,
         go,
         queue,
-        setAccount: (p, v) => setAccounts((a) => ({ ...a, [p]: v })),
       },
     [go, info, settings, change, accounts, list, listError, retry, instances, inst, reload, phase, progress, work, act],
   );
@@ -251,7 +250,7 @@ export default function App() {
             </span>
           </div>
           {PAGES.map(([id, label]) => (
-            <button key={id} className="nav" aria-current={page === id ? "page" : undefined} onClick={() => go(id)}>
+            <button key={id} className="nav" aria-current={(page === "accounts" ? "play" : page) === id ? "page" : undefined} onClick={() => go(id)}>
               {t(label)}
               {id === "mods" && total !== null && <span className="nav-load">{total}%</span>}
             </button>
@@ -279,6 +278,7 @@ export default function App() {
             </div>
           )}
           {page === "play" && <Play />}
+          {page === "accounts" && <Accounts />}
           {page === "instances" && <Instances />}
           {page === "mods" && <Mods />}
           {page === "skins" && (

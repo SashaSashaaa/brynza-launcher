@@ -1,10 +1,9 @@
+import { useEffect, useRef, useState } from "react";
 import { useQueue } from "../queue";
-import { useState } from "react";
 import { api, type Provider } from "../api";
 import { useApp } from "../ctx";
-import { formatDate, kindLabel, LOADERS, nicknameError, playTime } from "../lib";
-import { SignIn } from "./Account";
-import { Loading, SceneView, Tabs } from "./ui";
+import { formatDate, kindLabel, LOADERS, playTime } from "../lib";
+import { Loading, ProviderIcon, SceneView } from "./ui";
 import { t } from "../i18n";
 import type { Key } from "../locales/uk";
 
@@ -38,17 +37,103 @@ const TITLE: Record<Provider, Key> = {
   microsoft: "What works with Microsoft",
 };
 
+const NOTE: Record<Provider, Key> = {
+  offline: "The game ties your inventory to this nickname. A new nickname is a new player.",
+  ely: "Signed in through ely.by",
+  microsoft: "Signed in through Microsoft",
+};
+
+/** Вибір акаунта; список лягає поверх сторінки й нічого не зсуває. */
+function Who({ disabled }: { disabled: boolean }) {
+  const { accounts, account, change, go } = useApp();
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const show = open && !disabled;
+  useEffect(() => {
+    if (!show) return;
+    const items = () => [...box.current!.querySelectorAll<HTMLButtonElement>("ul button")];
+    (items().find((b) => b.ariaCurrent) ?? items()[0]).focus();
+    const away = (e: PointerEvent) => box.current?.contains(e.target as Node) || setOpen(false);
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOpen(false);
+        box.current?.querySelector("button")?.focus();
+      }
+      const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const all = items();
+      all[(all.indexOf(document.activeElement as HTMLButtonElement) + step + all.length) % all.length].focus();
+    };
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", key);
+    };
+  }, [show]);
+  return (
+    <div
+      className="who-pick"
+      ref={box}
+      onBlur={(e) => e.relatedTarget && !box.current?.contains(e.relatedTarget) && setOpen(false)}
+    >
+      <button
+        type="button"
+        className="who-now"
+        aria-expanded={show}
+        aria-labelledby="who who-name"
+        disabled={disabled}
+        onClick={() => (accounts.length ? setOpen(!open) : go("accounts"))}
+      >
+        <ProviderIcon provider={account?.provider ?? "offline"} />
+        <span id="who-name">{account?.name ?? t("Not chosen")}</span>
+      </button>
+      {show && (
+        <ul>
+          {accounts.map((a) => (
+            <li key={a.id}>
+              <button
+                type="button"
+                aria-current={a.id === account?.id || undefined}
+                onClick={() => {
+                  change({ account: a.id });
+                  setOpen(false);
+                }}
+              >
+                <ProviderIcon provider={a.provider} />
+                <span>{a.name}</span>
+              </button>
+            </li>
+          ))}
+          <li>
+            <button type="button" onClick={() => go("accounts")}>
+              <Gear />
+              <span>{t("Manage accounts…")}</span>
+            </button>
+          </li>
+        </ul>
+      )}
+    </div>
+  );
+}
+
+const Gear = () => (
+  <svg className="who-icon" width={26} height={26} viewBox="0 0 12 12" shapeRendering="crispEdges" aria-hidden>
+    <path
+      fill="currentColor"
+      fillRule="evenodd"
+      d="M5 1h2v1h1V1h2v2h1v2h-1v2h1v2h-1v2H8v-1H7v1H5v-1H4v1H2V9H1V7h1V5H1V3h1V1h2v1h1zM5 5v2h2V5z"
+    />
+  </svg>
+);
+
 export function Play() {
-  const { info, settings, change, accounts, setAccount, list, listError, retry, inst, phase, work, act, go, queue } =
-    useApp();
+  const { account, list, listError, retry, inst, phase, work, go, queue } = useApp();
   const { jobs } = useQueue(queue);
   const left = jobs.filter((j) => j.instance === inst?.id && (j.state === "wait" || j.state === "run")).length;
-  const [touched, setTouched] = useState(false);
-  const { provider } = settings;
+  const provider = account?.provider ?? "offline";
   const version = list?.versions.find((v) => v.id === inst?.versionId);
-  const nickError = provider === "offline" ? nicknameError(settings.nickname) : null;
-  const showNickError = nickError && (touched || settings.nickname !== "");
-  const account = accounts[provider];
 
   return (
     <>
@@ -78,92 +163,35 @@ export function Play() {
           </button>
         </p>
       )}
-      <Tabs
-        label={t("Sign-in method")}
-        value={provider}
-        options={[
-          ["offline", t("Offline")],
-          ["ely", "ely.by"],
-          ["microsoft", "Microsoft"],
-        ]}
-        off={(p) =>
-          p === "microsoft" && !info.microsoftEnabled
-            ? t("Microsoft sign-in is not available yet")
-            : phase === "idle"
-              ? null
-              : ""
-        }
-        onChange={(p) => change({ provider: p })}
-      />
       {phase === "working" ? (
         <div className="launch">
           <Loading />
         </div>
-      ) : provider !== "offline" && !account && phase === "idle" ? (
-        <SignIn provider={provider} />
       ) : (
         <form
           className="launch"
           onSubmit={(e) => {
             e.preventDefault();
-            setTouched(true);
-            if (inst && !nickError && phase === "idle" && !left) void work(() => api.play(inst.id));
+            if (!account) go("accounts");
+            else if (inst && phase === "idle" && !left) void work(() => api.play(inst.id));
           }}
         >
-          {provider === "offline" ? (
-            <div className="field">
-              <label htmlFor="nick">{t("Offline nickname")}</label>
-              <input
-                id="nick"
-                value={settings.nickname}
-                placeholder="Steve_2026"
-                autoComplete="off"
-                autoCapitalize="off"
-                spellCheck={false}
-                maxLength={32}
-                disabled={phase === "running"}
-                aria-invalid={!!showNickError}
-                aria-describedby="nick-note"
-                onChange={(e) => change({ nickname: e.target.value })}
-                onBlur={() => setTouched(true)}
-              />
-              <span id="nick-note" className={showNickError ? "note bad" : "note"}>
-                {showNickError
-                  ? nickError
-                  : t("The game ties your inventory to this nickname. A new nickname is a new player.")}
-              </span>
-            </div>
-          ) : (
-            <div className="field">
-              <span className="label">
-                {t("{name} account", { name: provider === "ely" ? "ely.by" : "Microsoft" })}
-              </span>
-              <strong className="who">{account?.name}</strong>
-              {phase === "idle" && (
-                <span className="row">
-                  <button
-                    type="button"
-                    className="link"
-                    onClick={() =>
-                      void act(async () => {
-                        await api.logout(provider);
-                        setAccount(provider, null);
-                      })
-                    }
-                  >
-                    {t("Sign out")}
-                  </button>
-                </span>
-              )}
-            </div>
-          )}
+          <div className="field">
+            <span className="label" id="who">
+              {t("Account")}
+            </span>
+            <Who disabled={phase !== "idle"} />
+            <span className="note">{t(NOTE[provider])}</span>
+          </div>
           {phase === "running" ? (
             <button type="button" className="block stop" onClick={() => void api.stopGame()}>
               {t("Stop game")}
             </button>
           ) : (
-            <button className="block play" disabled={!inst || left > 0}>
-              {left
+            <button className="block play" disabled={!!account && (!inst || left > 0)}>
+              {!account
+                ? t("Add account")
+                : left
                 ? t("Waiting for mods: {n}", { n: left })
                 : version && !version.installed
                   ? t("Download and play")
