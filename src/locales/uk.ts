@@ -312,6 +312,22 @@ export const uk = {
   // Повідомлення з ядра на Rust.
   "The game is still running. Mod changes take effect after you restart it.":
     "Гра ще працює. Зміни в модах подіють після її перезапуску.",
+  "Where to install":
+    "Куди встановити",
+  "Add to “{name}”":
+    "Додати в «{name}»",
+  "As a new profile":
+    "Як новий профіль",
+  "Everything from the modpack is added to “{name}”. What you already have stays.":
+    "Усе з модпака додається в «{name}». Те, що вже встановлено, лишається.",
+  "The modpack gets a separate profile. Your other profiles do not change.":
+    "Модпак отримає окремий профіль. Інші профілі не зміняться.",
+  "This modpack has no version for this profile. Install it as a new profile.":
+    "У цього модпака немає версії для цього профілю. Установи його як новий профіль.",
+  "This modpack is for Minecraft {mc}, and the profile uses {version}. Install it as a new profile.":
+    "Цей модпак для Minecraft {mc}, а профіль — для {version}. Установи його як новий профіль.",
+  "This modpack needs {need}, and the profile uses {have}. Install it as a new profile.":
+    "Цьому модпаку потрібен {need}, а в профілі {have}. Установи його як новий профіль.",
   "Close the game first.": "Спершу закрий гру.",
   "Wait until the current download finishes.": "Зачекай, поки завершиться поточне завантаження.",
   "Sign in to your account first.": "Спершу увійди в акаунт.",

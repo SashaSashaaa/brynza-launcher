@@ -61,7 +61,7 @@ async fn mod_with_dependencies_update_and_pack_roundtrip() {
     let out = paths.root.join("p.mrpack");
     export_pack(&dl, &inst, &dir, &list, &out).await.unwrap();
     assert!(std::fs::metadata(&out).unwrap().len() < 20_000);
-    let (copy, got) = import_pack(&paths, &dl, std::fs::read(&out).unwrap(), &quiet())
+    let (copy, got) = import_pack(&paths, &dl, std::fs::read(&out).unwrap(), None, &quiet())
         .await
         .unwrap();
     assert_eq!(
@@ -81,10 +81,60 @@ async fn mod_with_dependencies_update_and_pack_roundtrip() {
 #[ignore]
 async fn real_modpack() {
     let (_d, paths, _s, dl) = world();
-    let bytes = modpack_file(&dl, "fabulously-optimized").await.unwrap();
-    let (inst, items) = import_pack(&paths, &dl, bytes, &quiet()).await.unwrap();
+    let bytes = modpack_file(&dl, "fabulously-optimized", None).await.unwrap();
+    let (inst, items) = import_pack(&paths, &dl, bytes, None, &quiet()).await.unwrap();
     println!("{inst:?} {}", items.len());
     assert!(items.len() > 10 && inst.loader == Some(Loader::Fabric));
+}
+
+#[tokio::test]
+#[ignore]
+async fn modpack_joins_profile() {
+    let (_d, paths, store, dl) = world();
+    let mut inst = Instance {
+        id: "a".into(),
+        name: "x".into(),
+        version_id: "1.21.1".into(),
+        loader: Some(Loader::Fabric),
+        loader_version: Some("0.15.0".into()),
+        memory_mb: None,
+        last_played: None,
+    };
+    store.put_instance(&inst).unwrap();
+    let dir = paths.instance("a").unwrap();
+    for p in ["sodium", "appleskin"] {
+        let items = plan(&dl, &inst, &Default::default(), p, Kind::Mod).await.unwrap();
+        fetch(&dl, &dir, &items, &quiet()).await.unwrap();
+        store.put_content(&dir, "a", &items).unwrap();
+    }
+    let sodium = |l: &[Entry]| l.iter().find(|e| e.title == "Sodium").cloned().unwrap();
+    toggle(&dir, Kind::Mod, &sodium(&store.content(&dir, "a").unwrap()).file, false).unwrap();
+    let before = store.content(&dir, "a").unwrap();
+    let bytes = modpack_file(&dl, "fabulously-optimized", Some(&inst)).await.unwrap();
+    let (new, items) = import_pack(&paths, &dl, bytes, Some((&inst, &before)), &quiet())
+        .await
+        .unwrap();
+    store.put_content(&dir, "a", &items).unwrap();
+    let after = store.content(&dir, "a").unwrap();
+    println!(
+        "{} + {} = {}, {:?}",
+        before.len(),
+        items.len(),
+        after.len(),
+        new.loader_version
+    );
+    assert!(items.len() > 10 && after.len() >= before.len() + items.len());
+    for e in &before {
+        assert!(
+            after.iter().any(|a| a.file == e.file && a.enabled == e.enabled),
+            "{}",
+            e.file
+        );
+    }
+    assert!(new.id == "a" && new.loader_version != inst.loader_version);
+    inst.loader = Some(Loader::Forge);
+    assert!(modpack_file(&dl, "fabulously-optimized", Some(&inst)).await.is_err());
+    assert_eq!(std::fs::read_dir(paths.root.join("instances")).unwrap().count(), 1);
 }
 
 #[tokio::test]

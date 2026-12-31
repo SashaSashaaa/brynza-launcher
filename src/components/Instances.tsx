@@ -2,8 +2,9 @@ import { useEffect, useState } from "react";
 import { api, type Hit, type Instance, type Loader } from "../api";
 import { useApp } from "../ctx";
 import { errorText, filterVersions, formatTime, gigabytes, kindLabel, LOADERS } from "../lib";
-import { Hits } from "./Mods";
-import { Act, Loading } from "./ui";
+import { Downloads } from "./Downloads";
+import { Hits, packJob } from "./Mods";
+import { Act, Loading, Tabs } from "./ui";
 import { t } from "../i18n";
 
 const EMPTY: Instance = {
@@ -17,11 +18,13 @@ const EMPTY: Instance = {
 };
 
 export function Instances() {
-  const { instances, inst, change, reload, phase, work, act, list, go } = useApp();
+  const { instances, inst, change, reload, phase, work, act, list, go, queue } = useApp();
   const [edit, setEdit] = useState<Instance | null>(null);
   const [packs, setPacks] = useState(false);
+  const [fresh, setFresh] = useState(false);
+  const into = fresh ? null : (inst?.id ?? null);
   const imported = async (project: string | null) => {
-    const i = await work(() => api.importPack(project), t("Modpack installed."));
+    const i = await work(() => api.importPack(project, into), t("Modpack installed."));
     if (i) {
       await reload();
       change({ instanceId: i.id });
@@ -40,6 +43,7 @@ export function Instances() {
       <>
         <header className="head">
           <h1>{t("Modpacks")}</h1>
+          <Downloads />
           <button className="ghost" onClick={() => void imported(null)}>
             {t("From .mrpack file")}
           </button>
@@ -47,7 +51,31 @@ export function Instances() {
             {t("Back")}
           </button>
         </header>
-        <Hits kind="modpack" id={null} have={new Map()} onInstall={(h: Hit) => void imported(h.projectId)} />
+        {inst && (
+          <Tabs
+            label={t("Where to install")}
+            value={into ? "into" : "new"}
+            onChange={(v) => setFresh(v === "new")}
+            options={[
+              ["into", t("Add to “{name}”", { name: inst.name })],
+              ["new", t("As a new profile")],
+            ]}
+          />
+        )}
+        <Hits
+          key={into}
+          kind="modpack"
+          id={into}
+          have={new Map()}
+          note={
+            into
+              ? t("Everything from the modpack is added to “{name}”. What you already have stays.", {
+                  name: inst!.name,
+                })
+              : t("The modpack gets a separate profile. Your other profiles do not change.")
+          }
+          onInstall={(h: Hit) => (into ? queue.add(packJob(into, h, reload)) : void imported(h.projectId))}
+        />
       </>
     );
   return (

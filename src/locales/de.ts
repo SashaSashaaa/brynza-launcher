@@ -315,6 +315,22 @@ export const de: Record<Key, string> = {
   // Повідомлення з ядра на Rust.
   "The game is still running. Mod changes take effect after you restart it.":
     "Das Spiel läuft noch. Änderungen an Mods wirken nach einem Neustart des Spiels.",
+  "Where to install":
+    "Wohin installieren",
+  "Add to “{name}”":
+    "Zu „{name}“ hinzufügen",
+  "As a new profile":
+    "Als neues Profil",
+  "Everything from the modpack is added to “{name}”. What you already have stays.":
+    "Alles aus dem Modpack wird zu „{name}“ hinzugefügt. Was du schon hast, bleibt.",
+  "The modpack gets a separate profile. Your other profiles do not change.":
+    "Das Modpack bekommt ein eigenes Profil. Deine anderen Profile ändern sich nicht.",
+  "This modpack has no version for this profile. Install it as a new profile.":
+    "Dieses Modpack hat keine Version für dieses Profil. Installiere es als neues Profil.",
+  "This modpack is for Minecraft {mc}, and the profile uses {version}. Install it as a new profile.":
+    "Dieses Modpack ist für Minecraft {mc}, das Profil nutzt {version}. Installiere es als neues Profil.",
+  "This modpack needs {need}, and the profile uses {have}. Install it as a new profile.":
+    "Dieses Modpack braucht {need}, das Profil nutzt {have}. Installiere es als neues Profil.",
   "Close the game first.": "Schließe zuerst das Spiel.",
   "Wait until the current download finishes.": "Warte, bis der aktuelle Download fertig ist.",
   "Sign in to your account first.": "Melde dich zuerst an.",

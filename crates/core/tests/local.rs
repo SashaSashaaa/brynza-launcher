@@ -152,3 +152,62 @@ async fn microsoft_chain() {
         .to_string()
         .contains("does not own"));
 }
+
+#[tokio::test]
+async fn pack_keeps_files_of_the_profile() {
+    use std::io::Write;
+    let (_d, p) = world();
+    let pack = |deps: serde_json::Value| {
+        let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let opt = zip::write::SimpleFileOptions::default();
+        let index = json!({"name": "P", "files": [], "dependencies": deps}).to_string();
+        for (n, d) in [
+            ("modrinth.index.json", index.as_str()),
+            ("overrides/options.txt", "pack"),
+            ("overrides/config/mine.txt", "pack"),
+            ("overrides/config/new.txt", "base"),
+            ("client-overrides/config/new.txt", "client"),
+            ("overrides/mods/off.jar", "pack"),
+        ] {
+            z.start_file(n, opt).unwrap();
+            z.write_all(d.as_bytes()).unwrap();
+        }
+        z.finish().unwrap().into_inner()
+    };
+    let inst = Instance {
+        id: "a".into(),
+        name: "x".into(),
+        version_id: "1.21.1".into(),
+        loader: None,
+        loader_version: None,
+        memory_mb: None,
+        last_played: None,
+    };
+    let dir = p.instance("a").unwrap();
+    for f in ["config/mine.txt", "mods/off.jar.disabled", "options.txt"] {
+        std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
+        std::fs::write(dir.join(f), "mine").unwrap();
+    }
+    let dl = Downloader::new().unwrap();
+    let add = async |i: &Instance, deps| {
+        content::import_pack(&p, &dl, pack(deps), Some((i, &[])), &(Arc::new(|_| {}) as _)).await
+    };
+    let fabric = |v: &str| json!({"minecraft": "1.21.1", "fabric-loader": v});
+    let (new, _) = add(&inst, fabric("0.16.9")).await.unwrap();
+    assert_eq!((new.id.as_str(), new.loader_version.as_deref()), ("a", Some("0.16.9")));
+    let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
+    assert_eq!(
+        (read("options.txt"), read("config/mine.txt")),
+        ("mine".into(), "mine".into())
+    );
+    assert_eq!(read("config/new.txt"), "client");
+    assert!(!dir.join("mods/off.jar").exists());
+    for (v, want) in [("0.16.10", "0.16.10"), ("0.15.0", "0.16.9")] {
+        assert_eq!(add(&new, fabric(v)).await.unwrap().0.loader_version.unwrap(), want);
+    }
+    assert!(add(&new, json!({"minecraft": "1.20.1"})).await.is_err());
+    assert!(add(&new, json!({"minecraft": "1.21.1", "neoforge": "21.1.1"}))
+        .await
+        .is_err());
+    assert_eq!(std::fs::read_dir(p.root.join("instances")).unwrap().count(), 1);
+}

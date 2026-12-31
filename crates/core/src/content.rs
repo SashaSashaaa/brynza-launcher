@@ -78,6 +78,8 @@ struct Version {
     project_id: String,
     #[serde(default)]
     version_type: String,
+    #[serde(default)]
+    loaders: Vec<String>,
     files: Vec<VersionFile>,
     #[serde(default)]
     dependencies: Vec<Dependency>,
@@ -164,9 +166,9 @@ pub async fn search(
 ) -> Result<Found> {
     let mut facets = vec![vec![format!("project_type:{}", kind.id())]];
     facets.extend(categories.iter().map(|c| vec![format!("categories:{c}")]));
-    if let Some(i) = inst.filter(|_| kind != Kind::Modpack) {
+    if let Some(i) = inst {
         facets.push(vec![format!("versions:{}", i.version_id)]);
-        if kind == Kind::Mod {
+        if kind == Kind::Mod || (kind == Kind::Modpack && i.loader.is_some()) {
             facets.push(loader_ids(i.loader).iter().map(|l| format!("categories:{l}")).collect());
         }
     }
@@ -511,11 +513,22 @@ struct PackFile {
     file_size: u64,
 }
 
-pub async fn modpack_file(dl: &Downloader, project: &str) -> Result<Vec<u8>> {
-    let list: Vec<Version> = parse(
-        "the modpack versions",
-        &dl.get_bytes(&format!("{API}/project/{project}/version")).await?,
-    )?;
+pub async fn modpack_file(dl: &Downloader, project: &str, into: Option<&Instance>) -> Result<Vec<u8>> {
+    let mut url = format!("{API}/project/{project}/version");
+    if let Some(i) = into {
+        url += &format!("?game_versions={}", enc(&json!([i.version_id])));
+    }
+    let mut list: Vec<Version> = parse("the modpack versions", &dl.get_bytes(&url).await?)?;
+    if let Some(i) = into {
+        // Фільтр `loaders` для модпаків сервер ігнорує.
+        let ids = loader_ids(i.loader);
+        list.retain(|v| ids.is_empty() || v.loaders.iter().any(|l| ids.contains(&l.as_str())));
+        if list.is_empty() {
+            return Err(Error::Other(
+                "This modpack has no version for this profile. Install it as a new profile.".into(),
+            ));
+        }
+    }
     let v = list.iter().find(|v| v.version_type == "release").or(list.first());
     let f = v
         .and_then(|v| v.file())
@@ -529,10 +542,74 @@ pub async fn modpack_file(dl: &Downloader, project: &str) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Тека, що зникає разом із невдалим або скасованим встановленням.
+struct Temp(Option<std::path::PathBuf>);
+impl Drop for Temp {
+    fn drop(&mut self) {
+        if let Some(d) = &self.0 {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
+}
+
+/// Переносить лише те, чого в `to` ще немає (вимкнений мод теж є).
+fn merge_dir(from: &Path, to: &Path) -> Result<()> {
+    std::fs::create_dir_all(to).map_err(Error::io(to))?;
+    for e in std::fs::read_dir(from).map_err(Error::io(from))?.flatten() {
+        let (src, dst) = (e.path(), to.join(e.file_name()));
+        let off = to.join(format!("{}.disabled", e.file_name().to_string_lossy()));
+        if src.is_dir() && (dst.is_dir() || !dst.exists()) {
+            merge_dir(&src, &dst)?;
+        } else if !dst.exists() && !off.exists() {
+            std::fs::rename(&src, &dst).map_err(Error::io(&dst))?;
+        }
+    }
+    Ok(())
+}
+
+fn newer(a: &str, b: &str) -> bool {
+    let num = |v: &str| -> Vec<u32> {
+        v.split(|c: char| !c.is_ascii_digit())
+            .filter_map(|p| p.parse().ok())
+            .collect()
+    };
+    num(a) > num(b)
+}
+
+/// Профіль після додавання модпака: завантажувач з'являється або новішає, але не змінюється.
+fn joined(inst: &Instance, mc: &str, loader: Option<(Loader, String)>) -> Result<Instance> {
+    let mut out = inst.clone();
+    if mc != inst.version_id {
+        return Err(Error::Other(format!(
+            "This modpack is for Minecraft {mc}, and the profile uses {}. Install it as a new profile.",
+            inst.version_id
+        )));
+    }
+    match (inst.loader, loader) {
+        (_, None) | (Some(Loader::Quilt), Some((Loader::Fabric, _))) => {}
+        (Some(have), Some((l, v))) if have == l => {
+            if inst.loader_version.as_deref().is_none_or(|old| newer(&v, old)) {
+                out.loader_version = Some(v);
+            }
+        }
+        (None, Some((l, v))) => (out.loader, out.loader_version) = (Some(l), Some(v)),
+        (Some(have), Some((l, _))) => {
+            return Err(Error::Other(format!(
+                "This modpack needs {}, and the profile uses {}. Install it as a new profile.",
+                l.id(),
+                have.id()
+            )))
+        }
+    }
+    Ok(out)
+}
+
+/// Без `into` створює новий профіль; інакше додає до наявного, не чіпаючи його файлів.
 pub async fn import_pack(
     paths: &Paths,
     dl: &Downloader,
     bytes: Vec<u8>,
+    into: Option<(&Instance, &[Entry])>,
     progress: &OnProgress,
 ) -> Result<(Instance, Vec<Item>)> {
     let bad = |_| Error::Archive("modpack".into());
@@ -569,17 +646,23 @@ pub async fn import_pack(
             break;
         }
     }
-    let inst = Instance {
-        id: new_id(),
-        name: pack.name.clone(),
-        version_id: mc,
-        loader: loader.as_ref().map(|l| l.0),
-        loader_version: loader.map(|l| l.1),
-        memory_mb: None,
-        last_played: None,
+    let fresh = new_id();
+    let dir = paths.instance(&fresh)?;
+    let inst = match into {
+        Some((i, _)) => joined(i, &mc, loader)?,
+        None => Instance {
+            id: fresh,
+            name: pack.name.clone(),
+            version_id: mc,
+            loader: loader.as_ref().map(|l| l.0),
+            loader_version: loader.map(|l| l.1),
+            memory_mb: None,
+            last_played: None,
+        },
     };
-    let dir = paths.instance(&inst.id)?;
-    let build = async {
+    let have = into.map_or(&[][..], |i| i.1);
+    let mut temp = Temp(Some(dir.clone()));
+    {
         let (mut tasks, mut items) = (Vec::new(), Vec::new());
         for f in pack
             .files
@@ -596,6 +679,16 @@ pub async fn import_pack(
                 .get("sha1")
                 .cloned()
                 .ok_or(Error::Checksum { file: f.path.clone() })?;
+            let ids: Vec<&str> = url.split("/data/").nth(1).unwrap_or("").split('/').collect();
+            let kind = [Kind::Mod, Kind::Resourcepack, Kind::Shader]
+                .into_iter()
+                .find(|k| f.path.starts_with(&format!("{}/", k.dir())));
+            let name = f.path.rsplit('/').next().unwrap_or("");
+            if have.iter().any(|e| {
+                (Some(e.kind) == kind && e.file == name) || e.project_id.as_deref().is_some_and(|p| ids[0] == p)
+            }) {
+                continue;
+            }
             tasks.push(FileTask {
                 url: url.clone(),
                 path: safe_join(&dir, &f.path)?,
@@ -603,12 +696,8 @@ pub async fn import_pack(
                 size: f.file_size,
                 executable: false,
             });
-            let ids: Vec<&str> = url.split("/data/").nth(1).unwrap_or("").split('/').collect();
-            let kind = [Kind::Mod, Kind::Resourcepack, Kind::Shader]
-                .into_iter()
-                .find(|k| f.path.starts_with(&format!("{}/", k.dir())));
             if let (Some(kind), [project, "versions", version, ..]) = (kind, ids.as_slice()) {
-                let file = f.path.rsplit('/').next().unwrap_or("").to_string();
+                let file = name.to_string();
                 items.push(Item {
                     project_id: project.to_string(),
                     version_id: version.to_string(),
@@ -638,14 +727,12 @@ pub async fn import_pack(
         let kinds: Vec<Kind> = items.iter().map(|i| i.kind).collect();
         titles(dl, &mut items).await?;
         items.iter_mut().zip(kinds).for_each(|(i, k)| i.kind = k);
-        Ok(items)
-    };
-    match build.await {
-        Ok(items) => Ok((inst, items)),
-        Err(e) => {
-            let _ = std::fs::remove_dir_all(&dir);
-            Err(e)
+        if into.is_none() {
+            temp.0 = None;
+        } else if dir.is_dir() {
+            merge_dir(&dir, &paths.instance(&inst.id)?)?;
         }
+        Ok((inst, items))
     }
 }
 

@@ -51,6 +51,8 @@ export const TEMPLATES: Key[] = [
   "Settings database error: {reason}",
   "The system password store is unavailable: {reason}",
   "Could not install the mod loader: {reason}",
+  "This modpack is for Minecraft {mc}, and the profile uses {version}. Install it as a new profile.",
+  "This modpack needs {need}, and the profile uses {have}. Install it as a new profile.",
   "Missing mod: {name}",
   "A mod could not hook into the game: {name}",
   "the description of version {id}",

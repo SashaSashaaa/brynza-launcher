@@ -232,12 +232,27 @@ pub async fn pack_import(
     handle: AppHandle,
     app: State<'_, App>,
     project: Option<String>,
+    into: Option<String>,
 ) -> CmdResult<Option<Instance>> {
+    // Модпак із каталогу в наявний профіль іде через чергу модів.
+    let (task, event) = if project.is_some() && into.is_some() {
+        (&app.queue, "queue-progress")
+    } else {
+        (&app.task, "progress")
+    };
     let (dl, paths, progress) = (
         &app.installer.downloader,
         &app.installer.paths,
-        progress_sink(&handle, "progress"),
+        progress_sink(&handle, event),
     );
+    let target = match &into {
+        Some(id) => Some((
+            app.store.lock().unwrap().instance(id).map_err(text)?,
+            entries(&app, id)?,
+        )),
+        None => None,
+    };
+    let target = target.as_ref().map(|(i, e)| (i, e.as_slice()));
     let picked = match &project {
         Some(_) => None,
         None => {
@@ -254,15 +269,24 @@ pub async fn pack_import(
     };
     let work = async {
         let bytes = match (&project, &picked) {
-            (Some(p), _) => content::modpack_file(dl, p).await?,
+            (Some(p), _) => content::modpack_file(dl, p, target.map(|t| t.0)).await?,
             (_, Some(f)) => tokio::fs::read(f).await.map_err(Error::io(f))?,
             _ => unreachable!(),
         };
-        content::import_pack(paths, dl, bytes, &progress).await
+        content::import_pack(paths, dl, bytes, target, &progress).await
     };
-    let Some((inst, items)) = cancellable(&app.task, work).await? else {
+    let Some((mut inst, items)) = cancellable(task, work).await? else {
         return Ok(None);
     };
+    if into.is_some() {
+        // Поки модпак завантажувався, профіль могли змінити.
+        let now = app.store.lock().unwrap().instance(&inst.id).map_err(text)?;
+        inst = Instance {
+            loader: inst.loader,
+            loader_version: inst.loader_version,
+            ..now
+        };
+    }
     app.store.lock().unwrap().put_instance(&inst).map_err(text)?;
     finish(&app, &inst, Some(items))?;
     Ok(Some(inst))

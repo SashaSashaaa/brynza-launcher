@@ -111,7 +111,8 @@ export const api = {
     invoke<void>("content_toggle", { id, kind: e.kind, file: e.file, enabled: !e.enabled }),
   removeContent: (id: string, e: Entry) => invoke<void>("content_remove", { id, kind: e.kind, file: e.file }),
   addFiles: (id: string) => invoke<void>("content_add", { id }),
-  importPack: (project: string | null) => invoke<Instance | null>("pack_import", { project }),
+  importPack: (project: string | null, into: string | null) =>
+    invoke<Instance | null>("pack_import", { project, into }),
   exportPack: (id: string) => invoke<boolean>("pack_export", { id }),
   worlds: (id: string) => invoke<World[]>("world_list", { id }),
   backup: (id: string, world: string) => invoke<void>("world_backup", { id, world }),

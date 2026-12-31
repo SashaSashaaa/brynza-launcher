@@ -10,7 +10,7 @@ import { t, tx } from "../i18n";
 import type { Key } from "../locales/uk";
 
 type Installed = Exclude<Kind, "modpack">;
-type Tab = "installed" | Installed;
+type Tab = "installed" | Kind;
 const GROUPS: [Installed, Key][] = [
   ["mod", "Mods"],
   ["resourcepack", "Resource packs"],
@@ -18,8 +18,21 @@ const GROUPS: [Installed, Key][] = [
 ];
 const FEW = 7;
 
+/** Модпак у наявний профіль: моди додаються до тих, що вже є. */
+export const packJob = (id: string, h: Hit, reload: () => Promise<void>) => ({
+  key: `${id}/${h.projectId}`,
+  instance: id,
+  title: h.title,
+  iconUrl: h.iconUrl,
+  run: async () => {
+    if (!(await api.importPack(h.projectId, id))) return "cancelled" as const;
+    await reload();
+    return "done" as const;
+  },
+});
+
 export function Mods() {
-  const { inst, phase, act, queue } = useApp();
+  const { inst, phase, act, queue, reload } = useApp();
   const { jobs } = useQueue(queue);
   const [tab, setTab] = useState<Tab>("installed");
   const [items, setItems] = useState<Entry[]>([]);
@@ -97,6 +110,7 @@ export function Mods() {
           ["mod", t("Find mods")],
           ["resourcepack", t("Resource packs")],
           ["shader", t("Shaders")],
+          ["modpack", t("Modpacks")],
         ]}
       />
       {tab === "installed" ? (
@@ -187,18 +201,27 @@ export function Mods() {
       ) : (
         <Hits
           key={tab + id}
+          note={
+            tab === "modpack"
+              ? t("Everything from the modpack is added to “{name}”. What you already have stays.", { name: inst.name })
+              : undefined
+          }
           kind={tab}
           id={id}
           have={new Map(items.map((e) => [e.projectId ?? "", e]))}
           onRemove={(e) => change(() => api.removeContent(id, e))}
           onInstall={(h) =>
-            queue.add({
-              key: `${id}/${h.projectId}`,
-              instance: id,
-              title: h.title,
-              iconUrl: h.iconUrl,
-              run: () => api.install(id, h.projectId, tab),
-            })
+            queue.add(
+              tab === "modpack"
+                ? packJob(id, h, reload)
+                : {
+                    key: `${id}/${h.projectId}`,
+                    instance: id,
+                    title: h.title,
+                    iconUrl: h.iconUrl,
+                    run: () => api.install(id, h.projectId, tab),
+                  },
+            )
           }
         />
       )}
@@ -210,12 +233,14 @@ export function Hits({
   kind,
   id,
   have,
+  note,
   onInstall,
   onRemove,
 }: {
   kind: Kind;
   id: string | null;
   have: Map<string, Entry>;
+  note?: string;
   onInstall: (h: Hit) => void;
   onRemove?: (e: Entry) => void;
 }) {
@@ -254,6 +279,7 @@ export function Hits({
   const visible = categories.filter(([c], i) => all || i < FEW || picked.includes(c));
   return (
     <>
+      {note && <p className="hint-line">{note}</p>}
       <div className="bar">
         <input
           type="search"
@@ -328,7 +354,7 @@ export function Hits({
                 state={state}
                 title={h.title}
                 pct={state === "run" && progress ? percent(progress) : null}
-                disabled={kind === "modpack" && phase !== "idle"}
+                disabled={!id && phase !== "idle"}
                 onGet={() => onInstall(h)}
                 onCancel={() => queue.cancel(key)}
               />
