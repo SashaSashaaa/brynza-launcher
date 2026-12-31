@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { api, type Entry, type Hit, type Kind } from "../api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { api, type Entry, type Hit, type Kind, type Pack } from "../api";
 import { CATEGORIES } from "../categories";
 import { useApp } from "../ctx";
 import { compact, errorText, percent } from "../lib";
@@ -31,11 +31,57 @@ export const packJob = (id: string, h: Hit, reload: () => Promise<void>) => ({
   },
 });
 
+type Removable = { ask: string; remove: () => void };
+
+/** Модпаки профілю та їх видалення; `after` — оновити те, що показано поруч. */
+export function usePacks(id: string | null, after?: () => Promise<void>) {
+  const { act, queue } = useApp();
+  const { jobs } = useQueue(queue);
+  const [packs, setPacks] = useState<Pack[]>([]);
+  const current = useRef(id);
+  current.current = id;
+  const mine = jobs.filter((j) => j.instance === id);
+  const finished = mine.filter((j) => j.state === "done").length;
+  /** Поки щось установлюється, невідомо, які моди ще знадобляться. */
+  const locked = mine.some((j) => j.state === "wait" || j.state === "run");
+  const load = useCallback(async () => {
+    const list = id ? await api.packs(id) : [];
+    if (current.current === id) setPacks(list);
+  }, [id]);
+  useEffect(() => setPacks([]), [id]);
+  useEffect(() => void load().catch(() => {}), [load, finished]);
+  const remove = (p: Pack) => {
+    let kept: string[] = [];
+    void act(
+      async () => {
+        if (!id) return;
+        try {
+          kept = await api.removePack(id, p.id);
+          queue.cancel(`${id}/${p.id}`);
+        } finally {
+          await load();
+          await after?.();
+        }
+      },
+      () =>
+        kept.length
+          ? t("Modpack deleted. Other mods need these, so they stayed: {list}.", { list: kept.join(", ") })
+          : t("Modpack deleted. Your own mods stayed."),
+    );
+  };
+  const have = new Map<string, Removable>(
+    packs.map((p) => [p.id, { ask: t("Delete the whole modpack?"), remove: () => remove(p) }]),
+  );
+  return { packs, have, remove, locked };
+}
+
 export function Mods() {
   const { inst, phase, act, queue, reload } = useApp();
   const { jobs } = useQueue(queue);
   const [tab, setTab] = useState<Tab>("installed");
   const [items, setItems] = useState<Entry[]>([]);
+  const [links, setLinks] = useState<Record<string, string[]>>({});
+  const [find, setFind] = useState("");
   const [updates, setUpdates] = useState<string[] | null>(null);
   const [only, setOnly] = useState<Installed | "all">("all");
   const [scrolled, setScrolled] = useState(false);
@@ -48,9 +94,24 @@ export function Mods() {
     const list = await api.content(id);
     if (current.current === id) setItems(list);
   }, [id]);
+  const { packs, have: havePacks, remove: removePack, locked } = usePacks(id ?? null, load);
+  // Склад увімкнених модів: коли він змінюється, залежності питаємо знову.
+  const active = useMemo(() => items.flatMap((e) => (e.enabled ? e.file : [])).join("/"), [items]);
+  useEffect(() => {
+    if (!id || !active) return;
+    let live = true;
+    // Без мережі просто не буде попередження.
+    api.links(id).then(
+      (l) => live && setLinks(l),
+      () => {},
+    );
+    return () => void (live = false);
+  }, [id, active]);
   useEffect(() => {
     setUpdates(null);
     setItems([]);
+    setLinks({});
+    setFind("");
     void act(load);
     if (id)
       void api.icons(id).then(
@@ -75,10 +136,19 @@ export function Mods() {
       await job();
       await load();
     }, done);
+  const needed = (e: Entry) => (e.enabled && e.projectId && links[e.projectId]) || [];
+  const names = (l: string[]) =>
+    l.length > 2 ? t("{list} and {n} more", { list: l.slice(0, 2).join(", "), n: l.length - 2 }) : l.join(", ");
+  const askDelete = (e: Entry) => {
+    const l = needed(e);
+    return l.length ? t("Needed by: {list}. Delete anyway?", { list: names(l) }) : t("Really delete?");
+  };
+  const word = find.trim().toLowerCase();
+  const match = (e: Entry) => !word || `${e.title} ${e.file}`.toLowerCase().includes(word);
   const groups = GROUPS.map(([kind, name]) => ({
     kind,
     name: t(name),
-    list: items.filter((e) => e.kind === kind),
+    list: items.filter((e) => e.kind === kind && match(e)),
   })).filter((g) => g.list.length);
   const shown = groups.some((g) => g.kind === only) ? only : "all";
   return (
@@ -116,6 +186,15 @@ export function Mods() {
       {tab === "installed" ? (
         <>
           <div className="row bar">
+            {items.length > FEW && (
+              <input
+                type="search"
+                aria-label={t("Search installed")}
+                placeholder={t("Search installed")}
+                value={find}
+                onChange={(e) => setFind(e.target.value)}
+              />
+            )}
             <button className="ghost" onClick={() => change(() => api.addFiles(id))}>
               {t("Add file")}
             </button>
@@ -151,14 +230,42 @@ export function Mods() {
           </div>
           {groups.length > 1 && (
             <div className="chips" role="group" aria-label={t("Show")}>
-              {[{ kind: "all" as const, name: t("Everything"), list: items }, ...groups].map((g) => (
+              {[{ kind: "all" as const, name: t("Everything"), list: items.filter(match) }, ...groups].map((g) => (
                 <button key={g.kind} type="button" aria-pressed={shown === g.kind} onClick={() => setOnly(g.kind)}>
                   {g.name} <b>{g.list.length}</b>
                 </button>
               ))}
             </div>
           )}
-          {items.length === 0 && <p className="empty">{t("Nothing is installed in this profile yet.")}</p>}
+          {items.length === 0 && !packs.length && (
+            <p className="empty">{t("Nothing is installed in this profile yet.")}</p>
+          )}
+          {word && !groups.length && <p className="empty">{t("Nothing found.")}</p>}
+          {packs.length > 0 && !word && shown === "all" && (
+            <section className="group" aria-label={t("Modpacks")}>
+              <h2>
+                {t("Modpacks")} <span>{packs.length}</span>
+              </h2>
+              <ul className="rows">
+                {packs.map((p) => (
+                  <li key={p.id}>
+                    <Icon url={p.iconUrl} />
+                    <div className="grow">
+                      <strong>{p.title}</strong>
+                      <span>{t("Added to the profile: {n}", { n: p.count })}</span>
+                    </div>
+                    <Act
+                      icon="trash"
+                      label={t("Delete modpack")}
+                      ask={t("Delete the whole modpack?")}
+                      disabled={locked}
+                      onClick={() => removePack(p)}
+                    />
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {groups
             .filter((g) => shown === "all" || shown === g.kind)
             .map((g) => (
@@ -171,8 +278,11 @@ export function Mods() {
                     <li key={e.file} className={e.enabled ? "" : "off"}>
                       <Icon url={e.iconUrl} />
                       <div className="grow">
-                        <strong>{e.title}</strong>
-                        <span>{e.file}</span>
+                        <Name title={e.title} project={e.projectId} />
+                        <span className="line">
+                          {e.file}
+                          {needed(e).length > 0 && ` · ${t("Needed by: {list}", { list: names(needed(e)) })}`}
+                        </span>
                       </div>
                       <Act
                         icon="power"
@@ -183,7 +293,7 @@ export function Mods() {
                       <Act
                         icon="trash"
                         label={t("Delete")}
-                        ask={t("Really delete?")}
+                        ask={askDelete(e)}
                         onClick={() => change(() => api.removeContent(id, e))}
                       />
                     </li>
@@ -208,8 +318,16 @@ export function Mods() {
           }
           kind={tab}
           id={id}
-          have={new Map(items.map((e) => [e.projectId ?? "", e]))}
-          onRemove={(e) => change(() => api.removeContent(id, e))}
+          have={
+            tab === "modpack"
+              ? havePacks
+              : new Map(
+                  items.map((e) => [
+                    e.projectId ?? "",
+                    { ask: askDelete(e), remove: () => change(() => api.removeContent(id, e)) },
+                  ]),
+                )
+          }
           onInstall={(h) =>
             queue.add(
               tab === "modpack"
@@ -229,20 +347,35 @@ export function Mods() {
   );
 }
 
+/** Назва веде на сторінку мода на Modrinth. */
+function Name({ title, project }: { title: string; project: string | null }) {
+  const { act } = useApp();
+  return project ? (
+    <button
+      type="button"
+      className="name"
+      title={t("Open on Modrinth")}
+      onClick={() => void act(() => api.openProject(project))}
+    >
+      {title}
+    </button>
+  ) : (
+    <strong>{title}</strong>
+  );
+}
+
 export function Hits({
   kind,
   id,
   have,
   note,
   onInstall,
-  onRemove,
 }: {
   kind: Kind;
   id: string | null;
-  have: Map<string, Entry>;
+  have: Map<string, Removable>;
   note?: string;
   onInstall: (h: Hit) => void;
-  onRemove?: (e: Entry) => void;
 }) {
   const { phase, queue } = useApp();
   const { jobs, progress } = useQueue(queue);
@@ -329,22 +462,23 @@ export function Hits({
             <li key={h.projectId}>
               <Icon url={h.iconUrl} />
               <div className="grow">
-                <strong>{h.title}</strong>
+                <Name title={h.title} project={h.projectId} />
                 <span>{h.description}</span>
                 <span>
                   {h.author} · {t("{n} downloads", { n: compact(h.downloads) })}
                 </span>
               </div>
-              {onRemove && (
+              {id && (
                 <span className="slot">
                   {mine && (
                     <Act
                       icon="trash"
                       label={t("Delete")}
-                      ask={t("Really delete?")}
+                      ask={mine.ask}
+                      disabled={kind === "modpack" && jobs.some((j) => j.instance === id && ["wait", "run"].includes(j.state))}
                       onClick={() => {
                         queue.cancel(key);
-                        onRemove(mine);
+                        mine.remove();
                       }}
                     />
                   )}

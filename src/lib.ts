@@ -65,4 +65,9 @@ export const errorText = (e: unknown) => tx(e instanceof Error ? e.message : Str
 export const LOADERS = { fabric: "Fabric", quilt: "Quilt", forge: "Forge", neoforge: "NeoForge" } as const;
 export const formatTime = (sec: number) =>
   new Date(sec * 1000).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
+/** Час у грі: хвилини, а від години — години. */
+export const playTime = (sec: number) =>
+  sec < 3600
+    ? t("{n} min played", { n: Math.max(1, Math.floor(sec / 60)) })
+    : t("{n} h played", { n: number(sec / 3600, sec < 36000 ? 1 : 0) });
 export const compact = (n: number) => new Intl.NumberFormat(locale(), { notation: "compact" }).format(n);

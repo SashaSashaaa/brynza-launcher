@@ -5,12 +5,16 @@ use brynza_core::{
     diagnostics::{self, Advice},
     instances::Instance,
     loaders::{self, Loader},
+    packs::{self, Pack},
     settings::Provider,
     skins::{self, Skin},
     worlds::{self, World},
     Error,
 };
-use std::{collections::HashSet, path::PathBuf};
+use std::{
+    collections::{HashMap, HashSet},
+    path::PathBuf,
+};
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
@@ -246,10 +250,11 @@ pub async fn pack_import(
         progress_sink(&handle, event),
     );
     let target = match &into {
-        Some(id) => Some((
-            app.store.lock().unwrap().instance(id).map_err(text)?,
-            entries(&app, id)?,
-        )),
+        Some(id) => {
+            // Окремим рядком: `entries` теж бере цей замок.
+            let inst = app.store.lock().unwrap().instance(id).map_err(text)?;
+            Some((inst, entries(&app, id)?))
+        }
         None => None,
     };
     let target = target.as_ref().map(|(i, e)| (i, e.as_slice()));
@@ -275,21 +280,54 @@ pub async fn pack_import(
         };
         content::import_pack(paths, dl, bytes, target, &progress).await
     };
-    let Some((mut inst, items)) = cancellable(task, work).await? else {
+    let Some(mut added) = cancellable(task, work).await? else {
         return Ok(None);
     };
+    let inst = &mut added.inst;
     if into.is_some() {
         // Поки модпак завантажувався, профіль могли змінити.
         let now = app.store.lock().unwrap().instance(&inst.id).map_err(text)?;
-        inst = Instance {
+        *inst = Instance {
             loader: inst.loader,
-            loader_version: inst.loader_version,
+            loader_version: inst.loader_version.take(),
             ..now
         };
     }
-    app.store.lock().unwrap().put_instance(&inst).map_err(text)?;
-    finish(&app, &inst, Some(items))?;
-    Ok(Some(inst))
+    let icon = match &project {
+        Some(p) => content::icons(dl, std::slice::from_ref(p)).await.ok(),
+        None => None,
+    };
+    let icon = icon.and_then(|l| l.into_iter().next()).map(|i| i.1);
+    let id = project.unwrap_or_else(|| format!("file-{}", added.name));
+    let store = app.store.lock().unwrap();
+    let inst = &added.inst;
+    store.put_instance(inst).map_err(text)?;
+    store
+        .put_content(&dir(&app, &inst.id)?, &inst.id, &added.items)
+        .map_err(text)?;
+    store.put_pack(&inst.id, &id, icon.as_deref(), &added).map_err(text)?;
+    Ok(Some(added.inst))
+}
+
+#[tauri::command(async)]
+pub fn pack_list(app: State<'_, App>, id: String) -> CmdResult<Vec<Pack>> {
+    app.store.lock().unwrap().packs(&id).map_err(text)
+}
+
+#[tauri::command]
+pub async fn content_links(app: State<'_, App>, id: String) -> CmdResult<HashMap<String, Vec<String>>> {
+    let (d, list) = (dir(&app, &id)?, entries(&app, &id)?);
+    packs::links(&app.installer.downloader, &d, &list).await.map_err(text)
+}
+
+/// Повертає назви модів, які лишилися, бо без них не працюють інші.
+#[tauri::command]
+pub async fn pack_remove(app: State<'_, App>, id: String, pack: String) -> CmdResult<Vec<String>> {
+    let (d, list) = (dir(&app, &id)?, entries(&app, &id)?);
+    let mut r = app.store.lock().unwrap().removal(&id, &pack).map_err(text)?;
+    r.plan(&app.installer.downloader, &d, &list).await.map_err(text)?;
+    let done = app.store.lock().unwrap().remove_pack(&d, &id, &r);
+    done.map_err(|e| locked(&app, e))
 }
 
 #[tauri::command]

@@ -13,6 +13,7 @@ pub mod launch;
 pub mod loaders;
 pub mod logs;
 pub mod microsoft;
+pub mod packs;
 pub mod paths;
 pub mod platform;
 pub mod settings;

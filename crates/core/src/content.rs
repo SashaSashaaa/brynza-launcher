@@ -1,6 +1,7 @@
 use crate::download::{sha1_file, Check, Downloader, FileTask, OnProgress};
 use crate::instances::{new_id, Instance};
 use crate::loaders::{self, Loader};
+use crate::packs::Added;
 use crate::paths::{safe_join, single_name, Paths};
 use crate::settings::Store;
 use crate::versions::parse;
@@ -73,7 +74,7 @@ pub struct Found {
 }
 
 #[derive(Debug, Clone, Deserialize)]
-struct Version {
+pub(crate) struct Version {
     id: String,
     project_id: String,
     #[serde(default)]
@@ -130,6 +131,13 @@ pub struct Entry {
 }
 
 impl Version {
+    /// Обов'язкові залежності: проєкт і версія, якщо їх названо.
+    pub(crate) fn required(&self) -> impl Iterator<Item = (Option<&String>, Option<&String>)> {
+        self.dependencies
+            .iter()
+            .filter(|d| d.dependency_type == "required")
+            .map(|d| (d.project_id.as_ref(), d.version_id.as_ref()))
+    }
     fn file(&self) -> Option<&VersionFile> {
         self.files.iter().find(|f| f.primary).or(self.files.first())
     }
@@ -146,6 +154,21 @@ fn enc(v: &Value) -> String {
             }
         })
         .collect()
+}
+
+pub(crate) async fn versions_by_hash(dl: &Downloader, hashes: &[String]) -> Result<HashMap<String, Version>> {
+    if hashes.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let body = json!({"hashes": hashes, "algorithm": "sha1"});
+    let (status, bytes) = dl.post_json(&format!("{API}/version_files"), &body).await?;
+    if status != 200 {
+        return Err(Error::Http {
+            host: "api.modrinth.com".into(),
+            status,
+        });
+    }
+    parse("the mod files", &bytes)
 }
 
 fn loader_ids(l: Option<Loader>) -> Vec<&'static str> {
@@ -384,8 +407,9 @@ impl Store {
                 let _ = std::fs::remove_file(game_dir.join(i.kind.dir()).join(f));
             }
             self.db.execute(
-                "INSERT OR REPLACE INTO content (instance_id, project_id, version_id, title, kind, file, sha1, icon)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                "INSERT OR REPLACE INTO content (instance_id, project_id, version_id, title, kind, file, sha1, icon, pack)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
+                   (SELECT pack FROM content WHERE instance_id = ?1 AND project_id = ?2))",
                 params![
                     instance,
                     i.project_id,
@@ -543,25 +567,25 @@ pub async fn modpack_file(dl: &Downloader, project: &str, into: Option<&Instance
 }
 
 /// Тека, що зникає разом із невдалим або скасованим встановленням.
-struct Temp(Option<std::path::PathBuf>);
+struct Temp(std::path::PathBuf);
 impl Drop for Temp {
     fn drop(&mut self) {
-        if let Some(d) = &self.0 {
-            let _ = std::fs::remove_dir_all(d);
-        }
+        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
-/// Переносить лише те, чого в `to` ще немає (вимкнений мод теж є).
-fn merge_dir(from: &Path, to: &Path) -> Result<()> {
+/// Переносить лише те, чого в `to` ще немає (вимкнений мод теж є), і записує перенесене в `moved`.
+fn merge_dir(from: &Path, to: &Path, prefix: &str, moved: &mut Vec<String>) -> Result<()> {
     std::fs::create_dir_all(to).map_err(Error::io(to))?;
     for e in std::fs::read_dir(from).map_err(Error::io(from))?.flatten() {
         let (src, dst) = (e.path(), to.join(e.file_name()));
-        let off = to.join(format!("{}.disabled", e.file_name().to_string_lossy()));
+        let name = e.file_name().to_string_lossy().into_owned();
+        let off = to.join(format!("{name}.disabled"));
         if src.is_dir() && (dst.is_dir() || !dst.exists()) {
-            merge_dir(&src, &dst)?;
+            merge_dir(&src, &dst, &format!("{prefix}{name}/"), moved)?;
         } else if !dst.exists() && !off.exists() {
             std::fs::rename(&src, &dst).map_err(Error::io(&dst))?;
+            moved.push(format!("{prefix}{name}"));
         }
     }
     Ok(())
@@ -611,7 +635,7 @@ pub async fn import_pack(
     bytes: Vec<u8>,
     into: Option<(&Instance, &[Entry])>,
     progress: &OnProgress,
-) -> Result<(Instance, Vec<Item>)> {
+) -> Result<Added> {
     let bad = |_| Error::Archive("modpack".into());
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(bad)?;
     let mut raw = Vec::new();
@@ -646,94 +670,106 @@ pub async fn import_pack(
             break;
         }
     }
-    let fresh = new_id();
-    let dir = paths.instance(&fresh)?;
+    let temp = Temp(paths.instance(&new_id())?);
+    let dir = &temp.0;
     let inst = match into {
         Some((i, _)) => joined(i, &mc, loader)?,
         None => Instance {
-            id: fresh,
+            id: new_id(),
             name: pack.name.clone(),
             version_id: mc,
             loader: loader.as_ref().map(|l| l.0),
             loader_version: loader.map(|l| l.1),
             memory_mb: None,
             last_played: None,
+            played: 0,
         },
     };
     let have = into.map_or(&[][..], |i| i.1);
-    let mut temp = Temp(Some(dir.clone()));
+    let (mut tasks, mut items, mut needs) = (Vec::new(), Vec::new(), Vec::new());
+    for f in pack
+        .files
+        .iter()
+        .filter(|f| f.env.get("client").is_none_or(|c| c != "unsupported"))
     {
-        let (mut tasks, mut items) = (Vec::new(), Vec::new());
-        for f in pack
-            .files
+        let url = f
+            .downloads
             .iter()
-            .filter(|f| f.env.get("client").is_none_or(|c| c != "unsupported"))
+            .find(|u| HOSTS.iter().any(|h| u.starts_with(&format!("https://{h}/"))))
+            .ok_or_else(|| Error::Other(format!("Forbidden source for the file {}.", f.path)))?;
+        let sha1 = f
+            .hashes
+            .get("sha1")
+            .cloned()
+            .ok_or(Error::Checksum { file: f.path.clone() })?;
+        let ids: Vec<&str> = url.split("/data/").nth(1).unwrap_or("").split('/').collect();
+        let kind = [Kind::Mod, Kind::Resourcepack, Kind::Shader]
+            .into_iter()
+            .find(|k| f.path.starts_with(&format!("{}/", k.dir())));
+        let name = f.path.rsplit('/').next().unwrap_or("");
+        if !ids[0].is_empty() {
+            needs.push(ids[0].to_string());
+        }
+        if have
+            .iter()
+            .any(|e| (Some(e.kind) == kind && e.file == name) || e.project_id.as_deref().is_some_and(|p| ids[0] == p))
         {
-            let url = f
-                .downloads
-                .iter()
-                .find(|u| HOSTS.iter().any(|h| u.starts_with(&format!("https://{h}/"))))
-                .ok_or_else(|| Error::Other(format!("Forbidden source for the file {}.", f.path)))?;
-            let sha1 = f
-                .hashes
-                .get("sha1")
-                .cloned()
-                .ok_or(Error::Checksum { file: f.path.clone() })?;
-            let ids: Vec<&str> = url.split("/data/").nth(1).unwrap_or("").split('/').collect();
-            let kind = [Kind::Mod, Kind::Resourcepack, Kind::Shader]
-                .into_iter()
-                .find(|k| f.path.starts_with(&format!("{}/", k.dir())));
-            let name = f.path.rsplit('/').next().unwrap_or("");
-            if have.iter().any(|e| {
-                (Some(e.kind) == kind && e.file == name) || e.project_id.as_deref().is_some_and(|p| ids[0] == p)
-            }) {
-                continue;
-            }
-            tasks.push(FileTask {
+            continue;
+        }
+        tasks.push(FileTask {
+            url: url.clone(),
+            path: safe_join(dir, &f.path)?,
+            sha1: sha1.clone(),
+            size: f.file_size,
+            executable: false,
+        });
+        if let (Some(kind), [project, "versions", version, ..]) = (kind, ids.as_slice()) {
+            let file = name.to_string();
+            items.push(Item {
+                project_id: project.to_string(),
+                version_id: version.to_string(),
+                title: file.clone(),
+                kind,
+                file,
+                sha1,
                 url: url.clone(),
-                path: safe_join(&dir, &f.path)?,
-                sha1: sha1.clone(),
                 size: f.file_size,
-                executable: false,
+                icon: None,
             });
-            if let (Some(kind), [project, "versions", version, ..]) = (kind, ids.as_slice()) {
-                let file = name.to_string();
-                items.push(Item {
-                    project_id: project.to_string(),
-                    version_id: version.to_string(),
-                    title: file.clone(),
-                    kind,
-                    file,
-                    sha1,
-                    url: url.clone(),
-                    size: f.file_size,
-                    icon: None,
-                });
-            }
         }
-        dl.ensure("Modpack", tasks, Check::Full, progress).await?;
-        for prefix in ["overrides/", "client-overrides/"] {
-            for i in 0..zip.len() {
-                let mut e = zip.by_index(i).map_err(|_| Error::Archive("modpack".into()))?;
-                let name = e.name().to_string();
-                let Some(rel) = name.strip_prefix(prefix).filter(|r| !r.is_empty() && !e.is_dir()) else {
-                    continue;
-                };
-                let mut data = Vec::new();
-                e.read_to_end(&mut data).map_err(|_| Error::Archive("modpack".into()))?;
-                crate::download::write_atomic(&safe_join(&dir, rel)?, &data)?;
-            }
-        }
-        let kinds: Vec<Kind> = items.iter().map(|i| i.kind).collect();
-        titles(dl, &mut items).await?;
-        items.iter_mut().zip(kinds).for_each(|(i, k)| i.kind = k);
-        if into.is_none() {
-            temp.0 = None;
-        } else if dir.is_dir() {
-            merge_dir(&dir, &paths.instance(&inst.id)?)?;
-        }
-        Ok((inst, items))
     }
+    dl.ensure("Modpack", tasks, Check::Full, progress).await?;
+    for prefix in ["overrides/", "client-overrides/"] {
+        for i in 0..zip.len() {
+            let mut e = zip.by_index(i).map_err(|_| Error::Archive("modpack".into()))?;
+            let name = e.name().to_string();
+            let Some(rel) = name.strip_prefix(prefix).filter(|r| !r.is_empty() && !e.is_dir()) else {
+                continue;
+            };
+            let mut data = Vec::new();
+            e.read_to_end(&mut data).map_err(|_| Error::Archive("modpack".into()))?;
+            crate::download::write_atomic(&safe_join(dir, rel)?, &data)?;
+        }
+    }
+    let kinds: Vec<Kind> = items.iter().map(|i| i.kind).collect();
+    titles(dl, &mut items).await?;
+    items.iter_mut().zip(kinds).for_each(|(i, k)| i.kind = k);
+    let (to, mut moved) = (paths.instance(&inst.id)?, Vec::new());
+    if dir.is_dir() {
+        merge_dir(dir, &to, "", &mut moved)?;
+    }
+    moved.retain(|m| !items.iter().any(|i| *m == format!("{}/{}", i.kind.dir(), i.file)));
+    let files = moved
+        .into_iter()
+        .filter_map(|m| sha1_file(&to.join(&m)).ok().map(|h| (m, h)))
+        .collect();
+    Ok(Added {
+        inst,
+        name: pack.name.clone(),
+        items,
+        files,
+        needs,
+    })
 }
 
 const EXPORT: [&str; 7] = [
@@ -757,24 +793,9 @@ pub async fn export_pack(
     let hashes: Vec<_> = entries
         .iter()
         .filter(|e| e.enabled && e.project_id.is_some())
-        .map(|e| &e.sha1)
+        .map(|e| e.sha1.clone())
         .collect();
-    let mut known: HashMap<String, Version> = HashMap::new();
-    if !hashes.is_empty() {
-        let (status, bytes) = dl
-            .post_json(
-                &format!("{API}/version_files"),
-                &json!({"hashes": hashes, "algorithm": "sha1"}),
-            )
-            .await?;
-        if status != 200 {
-            return Err(Error::Http {
-                host: "api.modrinth.com".into(),
-                status,
-            });
-        }
-        known = parse("the mod files", &bytes)?;
-    }
+    let known = versions_by_hash(dl, &hashes).await?;
     let (mut files, mut linked) = (Vec::new(), HashSet::new());
     for e in entries.iter().filter(|e| e.enabled) {
         let Some(f) = known

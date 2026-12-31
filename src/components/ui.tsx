@@ -150,12 +150,13 @@ export function Act({
   onClick: () => void;
 }) {
   const [sure, setSure] = useSure();
+  const tip = sure ? ask : label;
   return (
     <button
       type="button"
       className={`act${sure ? " danger" : ""}${on ? " on" : ""}`}
       disabled={disabled}
-      aria-label={sure ? ask : label}
+      aria-label={tip}
       onClick={() => {
         if (ask) setSure(!sure);
         if (!ask || sure) onClick();
@@ -165,7 +166,7 @@ export function Act({
         <path d={GLYPHS[icon]} />
       </svg>
       <span className="tip" aria-hidden>
-        {sure ? ask : label}
+        {tip}
       </span>
     </button>
   );

@@ -101,6 +101,7 @@ export default function App() {
         loaderVersion: null,
         memoryMb: null,
         lastPlayed: null,
+        played: 0,
       })
       .then(reload)
       .catch(fail)
@@ -130,6 +131,7 @@ export default function App() {
       on<string>("game-start", () => setPhase("running")),
       on<Exit>("game-exit", ({ code, stopped }) => {
         setPhase("idle");
+        void reload().catch(() => {});
         if (stopped || code === 0) return;
         setMessage({
           tone: "error",
@@ -142,7 +144,7 @@ export default function App() {
       window.clearInterval(flush);
       offs.forEach((off) => off());
     };
-  }, []);
+  }, [reload]);
 
   const change = useCallback(
     (patch: Partial<Settings>) => {
@@ -164,7 +166,7 @@ export default function App() {
         setMessage(null);
         if (latest.current) await save();
         await job();
-        if (done) setMessage({ tone: "ok", text: done });
+        if (done) setMessage({ tone: "ok", text: typeof done === "string" ? done : done() });
         return true;
       } catch (e) {
         fail(e);

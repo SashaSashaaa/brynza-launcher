@@ -603,6 +603,23 @@ select {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
+.rows .grow .line {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.rows .name {
+  justify-self: start;
+  padding: 0;
+  background: none;
+  border: 0;
+  font-weight: 600;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.rows .name:hover {
+  color: var(--lamp);
+}
 .rows .ghost {
   padding: 5px 11px;
   font-size: 14px;

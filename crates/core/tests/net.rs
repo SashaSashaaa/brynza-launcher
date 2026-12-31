@@ -29,6 +29,7 @@ async fn mod_with_dependencies_update_and_pack_roundtrip() {
             .next(),
         memory_mb: None,
         last_played: None,
+        played: 0,
     };
     store.put_instance(&inst).unwrap();
     let dir = paths.instance("a").unwrap();
@@ -61,9 +62,10 @@ async fn mod_with_dependencies_update_and_pack_roundtrip() {
     let out = paths.root.join("p.mrpack");
     export_pack(&dl, &inst, &dir, &list, &out).await.unwrap();
     assert!(std::fs::metadata(&out).unwrap().len() < 20_000);
-    let (copy, got) = import_pack(&paths, &dl, std::fs::read(&out).unwrap(), None, &quiet())
+    let added = import_pack(&paths, &dl, std::fs::read(&out).unwrap(), None, &quiet())
         .await
         .unwrap();
+    let (copy, got) = (added.inst, added.items);
     assert_eq!(
         (copy.loader, &copy.loader_version, got.len()),
         (inst.loader, &inst.loader_version, items.len())
@@ -82,7 +84,8 @@ async fn mod_with_dependencies_update_and_pack_roundtrip() {
 async fn real_modpack() {
     let (_d, paths, _s, dl) = world();
     let bytes = modpack_file(&dl, "fabulously-optimized", None).await.unwrap();
-    let (inst, items) = import_pack(&paths, &dl, bytes, None, &quiet()).await.unwrap();
+    let added = import_pack(&paths, &dl, bytes, None, &quiet()).await.unwrap();
+    let (inst, items) = (added.inst, added.items);
     println!("{inst:?} {}", items.len());
     assert!(items.len() > 10 && inst.loader == Some(Loader::Fabric));
 }
@@ -99,6 +102,7 @@ async fn modpack_joins_profile() {
         loader_version: Some("0.15.0".into()),
         memory_mb: None,
         last_played: None,
+        played: 0,
     };
     store.put_instance(&inst).unwrap();
     let dir = paths.instance("a").unwrap();
@@ -111,10 +115,12 @@ async fn modpack_joins_profile() {
     toggle(&dir, Kind::Mod, &sodium(&store.content(&dir, "a").unwrap()).file, false).unwrap();
     let before = store.content(&dir, "a").unwrap();
     let bytes = modpack_file(&dl, "fabulously-optimized", Some(&inst)).await.unwrap();
-    let (new, items) = import_pack(&paths, &dl, bytes, Some((&inst, &before)), &quiet())
+    let added = import_pack(&paths, &dl, bytes, Some((&inst, &before)), &quiet())
         .await
         .unwrap();
-    store.put_content(&dir, "a", &items).unwrap();
+    store.put_content(&dir, "a", &added.items).unwrap();
+    store.put_pack("a", "fo", None, &added).unwrap();
+    let (new, items) = (&added.inst, &added.items);
     let after = store.content(&dir, "a").unwrap();
     println!(
         "{} + {} = {}, {:?}",
@@ -132,6 +138,27 @@ async fn modpack_joins_profile() {
         );
     }
     assert!(new.id == "a" && new.loader_version != inst.loader_version);
+
+    // Власний мод, поставлений уже після модпака, спирається на його бібліотеки.
+    let have: HashSet<_> = after.iter().filter_map(|e| e.project_id.clone()).collect();
+    let own = plan(&dl, &inst, &have, "better-clouds", Kind::Mod).await.unwrap();
+    fetch(&dl, &dir, &own, &quiet()).await.unwrap();
+    store.put_content(&dir, "a", &own).unwrap();
+    let l = brynza_core::packs::links(&dl, &dir, &store.content(&dir, "a").unwrap())
+        .await
+        .unwrap();
+    assert!(l["1eAoo2KR"].contains(&own[0].title), "{l:?}");
+    let mut r = store.removal("a", "fo").unwrap();
+    r.plan(&dl, &dir, &store.content(&dir, "a").unwrap()).await.unwrap();
+    let kept = store.remove_pack(&dir, "a", &r).unwrap();
+    let left: Vec<_> = store.content(&dir, "a").unwrap().into_iter().map(|e| e.file).collect();
+    println!(
+        "поставлено {:?}, лишилися {kept:?}, усього {left:?}",
+        own.iter().map(|i| &i.title).collect::<Vec<_>>()
+    );
+    assert_eq!(left.len(), before.len() + own.len() + kept.len());
+    assert!(!kept.is_empty());
+    assert!(before.iter().all(|e| left.contains(&e.file)) && store.packs("a").unwrap().is_empty());
     inst.loader = Some(Loader::Forge);
     assert!(modpack_file(&dl, "fabulously-optimized", Some(&inst)).await.is_err());
     assert_eq!(std::fs::read_dir(paths.root.join("instances")).unwrap().count(), 1);
@@ -149,6 +176,7 @@ async fn shaders_and_resourcepacks_and_skin_mod() {
         loader_version: None,
         memory_mb: None,
         last_played: None,
+        played: 0,
     };
     for kind in [Kind::Shader, Kind::Resourcepack, Kind::Modpack] {
         assert!(!search(&dl, kind, "", &[], Some(&i), 0).await.unwrap().hits.is_empty());

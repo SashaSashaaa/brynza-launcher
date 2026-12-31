@@ -393,11 +393,14 @@ async fn play(handle: AppHandle, app: State<'_, App>, instance_id: String) -> Cm
     }
     let events: OnGameEvent = {
         let (handle, running) = (handle.clone(), app.running.clone());
+        let (started, id) = (std::time::Instant::now(), instance_id.clone());
         Arc::new(move |event| match event {
             GameEvent::Log(line) => {
                 let _ = handle.emit("game-log", line);
             }
             GameEvent::Exited { code, stopped } => {
+                let app = handle.state::<App>();
+                let _ = app.store.lock().unwrap().add_played(&id, started.elapsed().as_secs());
                 running.store(false, SeqCst);
                 let _ = handle.emit("game-exit", Exit { code, stopped });
             }
@@ -487,6 +490,16 @@ fn open_site(handle: AppHandle, site: String) -> CmdResult<()> {
     handle.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }
 
+/// Сторінка мода на Modrinth.
+#[tauri::command]
+fn open_project(handle: AppHandle, project: String) -> CmdResult<()> {
+    if project.is_empty() || !project.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return Err("Unknown link.".into());
+    }
+    let url = format!("https://modrinth.com/project/{project}");
+    handle.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -537,9 +550,13 @@ pub fn run() {
             library::content_update_all,
             library::content_toggle,
             library::content_remove,
+            library::content_links,
+            open_project,
             library::content_add,
             library::pack_import,
             library::pack_export,
+            library::pack_list,
+            library::pack_remove,
             library::world_list,
             library::world_backup,
             library::world_restore,

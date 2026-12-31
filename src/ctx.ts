@@ -21,7 +21,7 @@ export type Ctx = {
   /** Довга робота зі смугою прогресу; true — завершено успішно. */
   work: <T extends Outcome | object | null>(job: () => Promise<T>, done?: string) => Promise<T | null>;
   /** Коротка дія: показує помилку, якщо не вдалася. */
-  act: (job: () => Promise<unknown>, done?: string) => Promise<boolean>;
+  act: (job: () => Promise<unknown>, done?: string | (() => string)) => Promise<boolean>;
   queue: Queue;
   go: (p: Page) => void;
 };

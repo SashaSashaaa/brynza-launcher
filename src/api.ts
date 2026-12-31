@@ -43,6 +43,8 @@ export type Instance = {
   loaderVersion: string | null;
   memoryMb: number | null;
   lastPlayed: number | null;
+  /** Час у грі, секунди. */
+  played: number;
 };
 export type Progress = { stage: string; doneFiles: number; totalFiles: number; doneBytes: number; totalBytes: number };
 export type LogLine = { level: string; source: string; text: string };
@@ -63,6 +65,7 @@ export type Hit = {
   downloads: number;
   iconUrl: string | null;
 };
+export type Pack = { id: string; title: string; iconUrl: string | null; count: number };
 export type Backup = { file: string; created: number; size: number };
 export type World = { name: string; modified: number; size: number; exists: boolean; backups: Backup[] };
 export type Advice = { title: string; advice: string };
@@ -113,6 +116,12 @@ export const api = {
   addFiles: (id: string) => invoke<void>("content_add", { id }),
   importPack: (project: string | null, into: string | null) =>
     invoke<Instance | null>("pack_import", { project, into }),
+  packs: (id: string) => invoke<Pack[]>("pack_list", { id }),
+  /** Повертає моди, які лишилися, бо потрібні іншим. */
+  removePack: (id: string, pack: string) => invoke<string[]>("pack_remove", { id, pack }),
+  /** Проєкт → моди, які без нього не працюють. */
+  links: (id: string) => invoke<Record<string, string[]>>("content_links", { id }),
+  openProject: (project: string) => invoke<void>("open_project", { project }),
   exportPack: (id: string) => invoke<boolean>("pack_export", { id }),
   worlds: (id: string) => invoke<World[]>("world_list", { id }),
   backup: (id: string, world: string) => invoke<void>("world_backup", { id, world }),

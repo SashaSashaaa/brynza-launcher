@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { api, type Hit, type Instance, type Loader } from "../api";
 import { useApp } from "../ctx";
-import { errorText, filterVersions, formatTime, gigabytes, kindLabel, LOADERS } from "../lib";
+import { errorText, filterVersions, formatTime, gigabytes, kindLabel, LOADERS, playTime } from "../lib";
 import { Downloads } from "./Downloads";
-import { Hits, packJob } from "./Mods";
+import { Hits, packJob, usePacks } from "./Mods";
 import { Act, Loading, Tabs } from "./ui";
 import { t } from "../i18n";
 
@@ -15,6 +15,7 @@ const EMPTY: Instance = {
   loaderVersion: null,
   memoryMb: null,
   lastPlayed: null,
+  played: 0,
 };
 
 export function Instances() {
@@ -23,6 +24,7 @@ export function Instances() {
   const [packs, setPacks] = useState(false);
   const [fresh, setFresh] = useState(false);
   const into = fresh ? null : (inst?.id ?? null);
+  const { have } = usePacks(into);
   const imported = async (project: string | null) => {
     const i = await work(() => api.importPack(project, into), t("Modpack installed."));
     if (i) {
@@ -66,7 +68,7 @@ export function Instances() {
           key={into}
           kind="modpack"
           id={into}
-          have={new Map()}
+          have={have}
           note={
             into
               ? t("Everything from the modpack is added to “{name}”. What you already have stays.", {
@@ -104,6 +106,7 @@ export function Instances() {
                 {i.versionId}
                 {i.loader && ` · ${LOADERS[i.loader]} ${i.loaderVersion}`}
                 {i.lastPlayed ? ` · ${formatTime(i.lastPlayed)}` : ""}
+                {i.played > 0 && ` · ${playTime(i.played)}`}
               </span>
             </button>
             <Act icon="edit" label={t("Edit")} onClick={() => setEdit(i)} />

@@ -108,6 +108,17 @@ impl Store {
                  COMMIT;",
             )?;
         }
+        if version < 4 {
+            db.execute_batch(
+                "BEGIN;
+                 ALTER TABLE content ADD COLUMN pack TEXT;
+                 ALTER TABLE instances ADD COLUMN played INTEGER NOT NULL DEFAULT 0;
+                 CREATE TABLE packs (instance_id TEXT NOT NULL, id TEXT NOT NULL, title TEXT NOT NULL, icon TEXT,
+                   files TEXT NOT NULL, needs TEXT NOT NULL, PRIMARY KEY (instance_id, id));
+                 PRAGMA user_version = 4;
+                 COMMIT;",
+            )?;
+        }
         Ok(Store { db })
     }
 

@@ -2,7 +2,7 @@ import { useQueue } from "../queue";
 import { useEffect, useRef, useState } from "react";
 import { api, type Provider } from "../api";
 import { useApp } from "../ctx";
-import { formatDate, kindLabel, LOADERS, nicknameError } from "../lib";
+import { formatDate, kindLabel, LOADERS, nicknameError, playTime } from "../lib";
 import { drawScene, SCENE_H, SCENE_W } from "../scene";
 import { SignIn } from "./Account";
 import { Loading, Tabs } from "./ui";
@@ -69,6 +69,7 @@ export function Play() {
               {inst.loader && ` · ${LOADERS[inst.loader]}`}
               {version && ` · ${kindLabel(version)}, ${formatDate(version.releaseTime)}`}
               {version?.installed && ` · ${t("downloaded")}`}
+              {inst.played > 0 && ` · ${playTime(inst.played)}`}
             </p>
           )}
         </div>

@@ -17,6 +17,9 @@ pub struct Instance {
     pub loader_version: Option<String>,
     pub memory_mb: Option<u32>,
     pub last_played: Option<i64>,
+    /// Час у грі, секунди; змінює лише [`Store::add_played`].
+    #[serde(default)]
+    pub played: i64,
 }
 
 pub fn now() -> i64 {
@@ -34,10 +37,11 @@ fn row(r: &Row) -> rusqlite::Result<Instance> {
         loader_version: r.get(4)?,
         memory_mb: r.get(5)?,
         last_played: r.get(6)?,
+        played: r.get(7)?,
     })
 }
 
-const COLS: &str = "id, name, version_id, loader, loader_version, memory_mb, last_played";
+const COLS: &str = "id, name, version_id, loader, loader_version, memory_mb, last_played, played";
 
 impl Paths {
     pub fn instance(&self, id: &str) -> Result<PathBuf> {
@@ -84,8 +88,17 @@ impl Store {
         Ok(())
     }
 
+    pub fn add_played(&self, id: &str, secs: u64) -> Result<()> {
+        self.db.execute(
+            "UPDATE instances SET played = played + ?2 WHERE id = ?1",
+            params![id, secs as i64],
+        )?;
+        Ok(())
+    }
+
     pub fn delete_instance(&self, id: &str) -> Result<()> {
         self.db.execute("DELETE FROM content WHERE instance_id = ?1", [id])?;
+        self.db.execute("DELETE FROM packs WHERE instance_id = ?1", [id])?;
         self.db.execute("DELETE FROM instances WHERE id = ?1", [id])?;
         Ok(())
     }
@@ -95,14 +108,19 @@ impl Store {
         copy.id = new_id();
         copy.name = format!("{} (2)", copy.name);
         copy.last_played = None;
+        copy.played = 0;
         let from = paths.instance(id)?;
         if from.is_dir() {
             copy_dir(&from, &paths.instance(&copy.id)?)?;
         }
         self.put_instance(&copy)?;
         self.db.execute(
-            "INSERT INTO content (instance_id, project_id, version_id, title, kind, file, sha1, icon)
-             SELECT ?1, project_id, version_id, title, kind, file, sha1, icon FROM content WHERE instance_id = ?2",
+            "INSERT INTO content (instance_id, project_id, version_id, title, kind, file, sha1, icon, pack)
+             SELECT ?1, project_id, version_id, title, kind, file, sha1, icon, pack FROM content WHERE instance_id = ?2",
+            [&copy.id, id],
+        )?;
+        self.db.execute(
+            "INSERT INTO packs SELECT ?1, id, title, icon, files, needs FROM packs WHERE instance_id = ?2",
             [&copy.id, id],
         )?;
         Ok(copy)

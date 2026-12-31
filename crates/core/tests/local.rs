@@ -47,6 +47,7 @@ fn instances_are_isolated() {
         loader_version: None,
         memory_mb: Some(3000),
         last_played: None,
+        played: 0,
     };
     s.put_instance(&i).unwrap();
     std::fs::create_dir_all(p.instance("a").unwrap().join("saves/w")).unwrap();
@@ -182,6 +183,7 @@ async fn pack_keeps_files_of_the_profile() {
         loader_version: None,
         memory_mb: None,
         last_played: None,
+        played: 0,
     };
     let dir = p.instance("a").unwrap();
     for f in ["config/mine.txt", "mods/off.jar.disabled", "options.txt"] {
@@ -193,7 +195,8 @@ async fn pack_keeps_files_of_the_profile() {
         content::import_pack(&p, &dl, pack(deps), Some((i, &[])), &(Arc::new(|_| {}) as _)).await
     };
     let fabric = |v: &str| json!({"minecraft": "1.21.1", "fabric-loader": v});
-    let (new, _) = add(&inst, fabric("0.16.9")).await.unwrap();
+    let added = add(&inst, fabric("0.16.9")).await.unwrap();
+    let new = &added.inst;
     assert_eq!((new.id.as_str(), new.loader_version.as_deref()), ("a", Some("0.16.9")));
     let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap();
     assert_eq!(
@@ -203,11 +206,31 @@ async fn pack_keeps_files_of_the_profile() {
     assert_eq!(read("config/new.txt"), "client");
     assert!(!dir.join("mods/off.jar").exists());
     for (v, want) in [("0.16.10", "0.16.10"), ("0.15.0", "0.16.9")] {
-        assert_eq!(add(&new, fabric(v)).await.unwrap().0.loader_version.unwrap(), want);
+        assert_eq!(add(new, fabric(v)).await.unwrap().inst.loader_version.unwrap(), want);
     }
-    assert!(add(&new, json!({"minecraft": "1.20.1"})).await.is_err());
-    assert!(add(&new, json!({"minecraft": "1.21.1", "neoforge": "21.1.1"}))
+    assert_eq!(added.files.len(), 1);
+    let store = Store::open(&p.database()).unwrap();
+    store.put_pack("a", "p", None, &added).unwrap();
+    store.put_instance(new).unwrap();
+    store.add_played("a", 90).unwrap();
+    store.put_instance(new).unwrap();
+    assert_eq!(store.instance("a").unwrap().played, 90);
+    let copy = store.copy_instance(&p, "a").unwrap().id;
+    assert_eq!(store.instance(&copy).unwrap().played, 0);
+    let remove = |id: &str| {
+        let r = store.removal(id, "p").unwrap();
+        store.remove_pack(&p.instance(id).unwrap(), id, &r).unwrap();
+        assert!(store.packs(id).unwrap().is_empty());
+    };
+    std::fs::write(p.instance(&copy).unwrap().join("config/new.txt"), "edited").unwrap();
+    remove(&copy);
+    assert!(p.instance(&copy).unwrap().join("config/new.txt").exists());
+    assert_eq!(store.packs("a").unwrap().len(), 1);
+    remove("a");
+    assert!(!dir.join("config/new.txt").exists() && dir.join("config/mine.txt").exists());
+    assert!(add(new, json!({"minecraft": "1.20.1"})).await.is_err());
+    assert!(add(new, json!({"minecraft": "1.21.1", "neoforge": "21.1.1"}))
         .await
         .is_err());
-    assert_eq!(std::fs::read_dir(p.root.join("instances")).unwrap().count(), 1);
+    assert_eq!(std::fs::read_dir(p.root.join("instances")).unwrap().count(), 2);
 }
