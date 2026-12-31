@@ -195,20 +195,23 @@ pub async fn content_update_all(handle: AppHandle, app: State<'_, App>, id: Stri
     finish(&app, &inst, done)
 }
 
+/// Windows не дає чіпати файли, які відкрила гра; macOS і Linux дають.
+fn locked(app: &App, e: Error) -> String {
+    idle(app).err().unwrap_or_else(|| text(e))
+}
+
 #[tauri::command(async)]
 pub fn content_toggle(app: State<'_, App>, id: String, kind: Kind, file: String, enabled: bool) -> CmdResult<()> {
-    idle(&app)?;
-    content::toggle(&dir(&app, &id)?, kind, &file, enabled).map_err(text)
+    content::toggle(&dir(&app, &id)?, kind, &file, enabled).map_err(|e| locked(&app, e))
 }
 
 #[tauri::command(async)]
 pub fn content_remove(app: State<'_, App>, id: String, kind: Kind, file: String) -> CmdResult<()> {
-    idle(&app)?;
     app.store
         .lock()
         .unwrap()
         .remove_content(&dir(&app, &id)?, &id, kind, &file)
-        .map_err(text)
+        .map_err(|e| locked(&app, e))
 }
 
 #[tauri::command(async)]

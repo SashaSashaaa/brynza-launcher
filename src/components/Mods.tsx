@@ -80,6 +80,14 @@ export function Mods() {
         <Downloads />
         <InstancePicker />
       </header>
+      {phase === "running" && (
+        <p className="hint-line">
+          {t("The game is still running. Mod changes take effect after you restart it.")}{" "}
+          <button type="button" className="link" onClick={() => void api.stopGame()}>
+            {t("Stop game")}
+          </button>
+        </p>
+      )}
       <Tabs
         label={t("Section")}
         value={tab}
@@ -94,7 +102,7 @@ export function Mods() {
       {tab === "installed" ? (
         <>
           <div className="row bar">
-            <button className="ghost" disabled={busy} onClick={() => change(() => api.addFiles(id))}>
+            <button className="ghost" onClick={() => change(() => api.addFiles(id))}>
               {t("Add file")}
             </button>
             {updates?.length ? (
@@ -117,7 +125,7 @@ export function Mods() {
             ) : (
               <button
                 className="ghost"
-                disabled={busy || !items.length}
+                disabled={!items.length}
                 onClick={() => void act(async () => setUpdates(await api.updates(id)))}
               >
                 {t("Check for updates")}
@@ -156,14 +164,12 @@ export function Mods() {
                         icon="power"
                         label={e.enabled ? t("Disable") : t("Enable")}
                         on={e.enabled}
-                        disabled={busy}
                         onClick={() => change(() => api.toggle(id, e))}
                       />
                       <Act
                         icon="trash"
                         label={t("Delete")}
                         ask={t("Really delete?")}
-                        disabled={busy}
                         onClick={() => change(() => api.removeContent(id, e))}
                       />
                     </li>
@@ -310,7 +316,6 @@ export function Hits({
                       icon="trash"
                       label={t("Delete")}
                       ask={t("Really delete?")}
-                      disabled={phase !== "idle"}
                       onClick={() => {
                         queue.cancel(key);
                         onRemove(mine);

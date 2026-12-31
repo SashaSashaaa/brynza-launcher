@@ -312,6 +312,8 @@ export const ru: Record<Key, string> = {
   Blank: "Пустой",
 
   // Повідомлення з ядра на Rust.
+  "The game is still running. Mod changes take effect after you restart it.":
+    "Игра ещё работает. Изменения в модах подействуют после её перезапуска.",
   "Close the game first.": "Сначала закрой игру.",
   "Wait until the current download finishes.": "Подожди, пока завершится текущая загрузка.",
   "Sign in to your account first.": "Сначала войди в аккаунт.",

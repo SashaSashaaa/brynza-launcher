@@ -310,6 +310,8 @@ export const uk = {
   Blank: "Порожній",
 
   // Повідомлення з ядра на Rust.
+  "The game is still running. Mod changes take effect after you restart it.":
+    "Гра ще працює. Зміни в модах подіють після її перезапуску.",
   "Close the game first.": "Спершу закрий гру.",
   "Wait until the current download finishes.": "Зачекай, поки завершиться поточне завантаження.",
   "Sign in to your account first.": "Спершу увійди в акаунт.",

@@ -313,6 +313,8 @@ export const de: Record<Key, string> = {
   Blank: "Leer",
 
   // Повідомлення з ядра на Rust.
+  "The game is still running. Mod changes take effect after you restart it.":
+    "Das Spiel läuft noch. Änderungen an Mods wirken nach einem Neustart des Spiels.",
   "Close the game first.": "Schließe zuerst das Spiel.",
   "Wait until the current download finishes.": "Warte, bis der aktuelle Download fertig ist.",
   "Sign in to your account first.": "Melde dich zuerst an.",
