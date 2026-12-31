@@ -82,12 +82,12 @@ impl<'a> Ely<'a> {
         });
         match self.call("authenticate", &body).await {
             Err(Error::TwoFactorRequired | Error::BadCredentials) if code.is_some() => {
-                Err(Error::Auth("Неправильний код підтвердження.".into()))
+                Err(Error::Auth("Wrong confirmation code.".into()))
             }
             Err(e) => Err(e),
             Ok(bytes) => {
                 let (profile, tokens) = read_auth(&bytes)?;
-                let profile = profile.ok_or_else(|| Error::Auth("ely.by не повернув профіль гравця.".into()))?;
+                let profile = profile.ok_or_else(|| Error::Auth("ely.by did not return a player profile.".into()))?;
                 Ok((profile, tokens))
             }
         }
@@ -148,7 +148,7 @@ impl<'a> Ely<'a> {
                 status,
             }
         } else {
-            Error::Auth(format!("ely.by відмовив у вході: {text}"))
+            Error::Auth(format!("ely.by refused the sign-in: {text}"))
         })
     }
 }
@@ -163,7 +163,7 @@ fn offline(profile: &Profile) -> Session {
 }
 
 fn read_auth(bytes: &[u8]) -> Result<(Option<Profile>, Tokens)> {
-    let r: AuthResponse = parse("відповідь ely.by", bytes)?;
+    let r: AuthResponse = parse("the ely.by response", bytes)?;
     let profile = match r.selected_profile {
         Some(p) => Some(Profile {
             uuid: dashed(&p.id)?,
@@ -181,7 +181,7 @@ fn read_auth(bytes: &[u8]) -> Result<(Option<Profile>, Tokens)> {
 pub(crate) fn dashed(id: &str) -> Result<String> {
     let h: String = id.chars().filter(|c| *c != '-').collect();
     if h.len() != 32 || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return Err(Error::Auth("ely.by повернув некоректний UUID.".into()));
+        return Err(Error::Auth("ely.by returned an invalid UUID.".into()));
     }
     Ok(format!(
         "{}-{}-{}-{}-{}",

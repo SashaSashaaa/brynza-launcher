@@ -4,7 +4,8 @@ import { useApp } from "../ctx";
 import { drawFront, loadImage } from "../skin";
 import { Skin3D } from "./Skin3D";
 import { SkinEditor } from "./SkinEditor";
-import { Confirm, InstancePicker } from "./ui";
+import { Act, InstancePicker } from "./ui";
+import { t } from "../i18n";
 
 function Thumb({ skin }: { skin: Skin }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -55,15 +56,15 @@ export function Skins() {
   return (
     <>
       <header className="head">
-        <h1>Скіни</h1>
+        <h1>{t("Skins")}</h1>
         <button className="ghost" onClick={() => run(() => api.importSkins(false))}>
-          З файлу
+          {t("From file")}
         </button>
         <button className="ghost" onClick={() => run(() => api.importSkins(true))}>
-          З папки
+          {t("From folder")}
         </button>
         <button className="block small" onClick={() => setEdit("new")}>
-          Намалювати
+          {t("Draw")}
         </button>
       </header>
       <form
@@ -78,24 +79,24 @@ export function Skins() {
       >
         <input
           className="grow"
-          aria-label="Посилання на PNG"
-          placeholder="Посилання на PNG: https://…"
+          aria-label={t("PNG link")}
+          placeholder={t("PNG link: https://…")}
           value={url}
           onChange={(e) => setUrl(e.target.value)}
         />
         <button className="ghost" disabled={!url.trim()}>
-          Додати
+          {t("Add")}
         </button>
         <input
           type="search"
-          aria-label="Пошук скіна"
-          placeholder="Назва або тег"
+          aria-label={t("Search skins")}
+          placeholder={t("Name or tag")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
       </form>
       {skins?.length === 0 && (
-        <p className="empty">Бібліотека порожня. Додай PNG 64×64 чи 64×32 або намалюй свій скін.</p>
+        <p className="empty">{t("Your library is empty. Add a 64×64 or 64×32 PNG, or draw your own skin.")}</p>
       )}
       {skin && (
         <div className="split skins">
@@ -119,7 +120,7 @@ export function Skins() {
             <Skin3D image={skin.image} slim={skin.slim} />
             <strong>{skin.name}</strong>
             <select
-              aria-label="Модель"
+              aria-label={t("Model")}
               value={skin.slim ? "slim" : "classic"}
               onChange={(e) =>
                 run(() =>
@@ -133,8 +134,8 @@ export function Skins() {
                 )
               }
             >
-              <option value="classic">Classic — широкі руки</option>
-              <option value="slim">Slim — тонкі руки</option>
+              <option value="classic">{t("Classic: wide arms")}</option>
+              <option value="slim">{t("Slim: thin arms")}</option>
             </select>
             {settings.provider === "offline" && <InstancePicker />}
             <button
@@ -148,7 +149,7 @@ export function Skins() {
                 })
               }
             >
-              {settings.provider === "ely" ? "Застосувати на ely.by" : "Застосувати"}
+              {settings.provider === "ely" ? t("Apply on ely.by") : t("Apply")}
             </button>
             {note ? (
               <p className="note" role="status">
@@ -157,34 +158,38 @@ export function Skins() {
             ) : (
               settings.provider === "offline" && (
                 <p className="note">
-                  Для офлайн-гри лаунчер установить мод CustomSkinLoader. Плагіни серверів можуть показати інший скін.
+                  {t(
+                    "For offline play the launcher will install the CustomSkinLoader mod. Server plugins may show a different skin.",
+                  )}
                 </p>
               )
             )}
             <div className="row">
-              <button className="ghost" onClick={() => setEdit(skin)}>
-                Редагувати
-              </button>
-              <button className="ghost" onClick={() => void act(() => api.exportSkin(skin.id, skin.name))}>
-                Зберегти PNG
-              </button>
-              <button
-                className="ghost"
+              <Act icon="edit" label={t("Edit skin")} onClick={() => setEdit(skin)} />
+              <Act
+                icon="get"
+                label={t("Save PNG")}
+                onClick={() => void act(() => api.exportSkin(skin.id, skin.name))}
+              />
+              <Act
+                icon="copy"
+                label={t("Copy")}
                 onClick={() =>
                   void act(async () => {
                     const blob = new Blob([Uint8Array.from(atob(png(skin)), (c) => c.charCodeAt(0))], {
                       type: "image/png",
                     });
                     await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-                    setNote("Скопійовано.");
+                    setNote(t("Copied."));
                   })
                 }
-              >
-                Копіювати
-              </button>
-              <Confirm ask="Точно видалити?" onYes={() => run(() => api.deleteSkin(skin.id))}>
-                Видалити
-              </Confirm>
+              />
+              <Act
+                icon="trash"
+                label={t("Delete")}
+                ask={t("Really delete?")}
+                onClick={() => run(() => api.deleteSkin(skin.id))}
+              />
             </div>
           </aside>
         </div>

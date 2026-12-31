@@ -5,14 +5,16 @@ import { useApp } from "../ctx";
 import { compact, errorText, percent } from "../lib";
 import { useQueue } from "../queue";
 import { Downloads } from "./Downloads";
-import { Confirm, GetButton, Icon, InstancePicker, Tabs } from "./ui";
+import { Act, GetButton, Icon, InstancePicker, Tabs } from "./ui";
+import { t, tx } from "../i18n";
+import type { Key } from "../locales/uk";
 
 type Installed = Exclude<Kind, "modpack">;
 type Tab = "installed" | Installed;
-const GROUPS: [Installed, string][] = [
-  ["mod", "Моди"],
-  ["resourcepack", "Ресурспаки"],
-  ["shader", "Шейдери"],
+const GROUPS: [Installed, Key][] = [
+  ["mod", "Mods"],
+  ["resourcepack", "Resource packs"],
+  ["shader", "Shaders"],
 ];
 const FEW = 7;
 
@@ -53,16 +55,18 @@ export function Mods() {
     o.observe(head.current);
     return () => o.disconnect();
   }, [id]);
-  if (!inst || !id) return <p className="empty">Спершу створи профіль.</p>;
+  if (!inst || !id) return <p className="empty">{t("Create a profile first.")}</p>;
   const busy = phase !== "idle";
   const change = (job: () => Promise<unknown>, done?: string) =>
     void act(async () => {
       await job();
       await load();
     }, done);
-  const groups = GROUPS.map(([kind, name]) => ({ kind, name, list: items.filter((e) => e.kind === kind) })).filter(
-    (g) => g.list.length,
-  );
+  const groups = GROUPS.map(([kind, name]) => ({
+    kind,
+    name: t(name),
+    list: items.filter((e) => e.kind === kind),
+  })).filter((g) => g.list.length);
   const shown = groups.some((g) => g.kind === only) ? only : "all";
   return (
     <>
@@ -72,26 +76,26 @@ export function Mods() {
         </div>
       )}
       <header className="head fixed" ref={head}>
-        <h1>Моди</h1>
+        <h1>{t("Mods")}</h1>
         <Downloads />
         <InstancePicker />
       </header>
       <Tabs
-        label="Розділ"
+        label={t("Section")}
         value={tab}
         onChange={setTab}
         options={[
-          ["installed", "Установлені"],
-          ["mod", "Знайти моди"],
-          ["resourcepack", "Ресурспаки"],
-          ["shader", "Шейдери"],
+          ["installed", t("My content")],
+          ["mod", t("Find mods")],
+          ["resourcepack", t("Resource packs")],
+          ["shader", t("Shaders")],
         ]}
       />
       {tab === "installed" ? (
         <>
           <div className="row bar">
             <button className="ghost" disabled={busy} onClick={() => change(() => api.addFiles(id))}>
-              Додати файл
+              {t("Add file")}
             </button>
             {updates?.length ? (
               <button
@@ -101,14 +105,14 @@ export function Mods() {
                   queue.add({
                     key: `${id}/updates`,
                     instance: id,
-                    title: `Оновлення: ${updates.length}`,
+                    title: t("Updates: {n}", { n: updates.length }),
                     iconUrl: null,
                     run: () => api.updateAll(id),
                   });
                   setUpdates(null);
                 }}
               >
-                Оновити все ({updates.length})
+                {t("Update all ({n})", { n: updates.length })}
               </button>
             ) : (
               <button
@@ -116,21 +120,23 @@ export function Mods() {
                 disabled={busy || !items.length}
                 onClick={() => void act(async () => setUpdates(await api.updates(id)))}
               >
-                Перевірити оновлення
+                {t("Check for updates")}
               </button>
             )}
-            {updates && <span className="note">{updates.length ? updates.join(", ") : "Усе найновіше."}</span>}
+            {updates && (
+              <span className="note">{updates.length ? updates.join(", ") : t("Everything is up to date.")}</span>
+            )}
           </div>
           {groups.length > 1 && (
-            <div className="chips" role="group" aria-label="Показати">
-              {[{ kind: "all" as const, name: "Усе", list: items }, ...groups].map((g) => (
+            <div className="chips" role="group" aria-label={t("Show")}>
+              {[{ kind: "all" as const, name: t("Everything"), list: items }, ...groups].map((g) => (
                 <button key={g.kind} type="button" aria-pressed={shown === g.kind} onClick={() => setOnly(g.kind)}>
                   {g.name} <b>{g.list.length}</b>
                 </button>
               ))}
             </div>
           )}
-          {items.length === 0 && <p className="empty">У цьому профілі ще нічого не встановлено.</p>}
+          {items.length === 0 && <p className="empty">{t("Nothing is installed in this profile yet.")}</p>}
           {groups
             .filter((g) => shown === "all" || shown === g.kind)
             .map((g) => (
@@ -146,16 +152,20 @@ export function Mods() {
                         <strong>{e.title}</strong>
                         <span>{e.file}</span>
                       </div>
-                      <button className="ghost" disabled={busy} onClick={() => change(() => api.toggle(id, e))}>
-                        {e.enabled ? "Вимкнути" : "Увімкнути"}
-                      </button>
-                      <Confirm
-                        ask="Точно видалити?"
+                      <Act
+                        icon="power"
+                        label={e.enabled ? t("Disable") : t("Enable")}
+                        on={e.enabled}
                         disabled={busy}
-                        onYes={() => change(() => api.removeContent(id, e))}
-                      >
-                        Видалити
-                      </Confirm>
+                        onClick={() => change(() => api.toggle(id, e))}
+                      />
+                      <Act
+                        icon="trash"
+                        label={t("Delete")}
+                        ask={t("Really delete?")}
+                        disabled={busy}
+                        onClick={() => change(() => api.removeContent(id, e))}
+                      />
                     </li>
                   ))}
                 </ul>
@@ -164,8 +174,9 @@ export function Mods() {
         </>
       ) : tab === "mod" && !inst.loader ? (
         <p className="empty">
-          Цей профіль без завантажувача модів. Вибери інший або додай Fabric, Quilt, Forge чи NeoForge в розділі
-          «Профілі».
+          {t(
+            "This profile has no mod loader. Choose another one or add Fabric, Quilt, Forge or NeoForge in “Profiles”.",
+          )}
         </p>
       ) : (
         <Hits
@@ -237,15 +248,15 @@ export function Hits({
       <div className="bar">
         <input
           type="search"
-          aria-label="Пошук на Modrinth"
-          placeholder="Пошук на Modrinth"
+          aria-label={t("Search Modrinth")}
+          placeholder={t("Search Modrinth")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
         />
       </div>
-      <div className="chips" role="group" aria-label="Категорії">
+      <div className="chips" role="group" aria-label={t("Categories")}>
         <button type="button" aria-pressed={!picked.length} onClick={() => setPicked([])}>
-          Усі
+          {t("All")}
         </button>
         {visible.map(([c, name]) => (
           <button
@@ -254,18 +265,18 @@ export function Hits({
             aria-pressed={picked.includes(c)}
             onClick={() => setPicked((p) => (p.includes(c) ? p.filter((x) => x !== c) : [...p, c]))}
           >
-            {name}
+            {tx(name)}
           </button>
         ))}
         {categories.length > FEW && (
           <button type="button" className="chips-more" aria-expanded={all} onClick={() => setAll(!all)}>
-            {all ? "Згорнути" : "Більше категорій"}
+            {all ? t("Show less") : t("More categories")}
           </button>
         )}
       </div>
       {error && <p className="empty">{error}</p>}
-      {!hits && !error && <p className="empty">Шукаю…</p>}
-      {hits?.length === 0 && <p className="empty">Нічого не знайдено. Спробуй іншу назву або менше категорій.</p>}
+      {!hits && !error && <p className="empty">{t("Searching…")}</p>}
+      {hits?.length === 0 && <p className="empty">{t("Nothing found. Try another name or fewer categories.")}</p>}
       <ul className="rows">
         {hits?.map((h) => {
           const key = `${id}/${h.projectId}`;
@@ -285,7 +296,7 @@ export function Hits({
                 <strong>{h.title}</strong>
                 <span>{h.description}</span>
                 <span>
-                  {h.author} · {compact(h.downloads)} завантажень
+                  {h.author} · {t("{n} downloads", { n: compact(h.downloads) })}
                 </span>
               </div>
               <GetButton
@@ -302,7 +313,7 @@ export function Hits({
       </ul>
       {hits && hits.length < total && (
         <button className="ghost more" onClick={() => void fetch(hits.length)}>
-          Показати ще
+          {t("Show more")}
         </button>
       )}
     </>

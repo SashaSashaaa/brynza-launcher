@@ -27,26 +27,28 @@ fn bad(s: &str) -> Error {
 
 fn decode(bytes: &[u8]) -> Result<(Pixels, u32)> {
     if bytes.len() > MAX_BYTES {
-        return Err(bad("Файл завеликий: скін має бути до 1 МБ."));
+        return Err(bad("The file is too large: a skin must be under 1 MB."));
     }
     if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        return Err(bad("Скін має бути у форматі PNG."));
+        return Err(bad("A skin must be a PNG file."));
     }
-    let broken = |_| bad("PNG пошкоджено.");
+    let broken = |_| bad("The PNG is damaged.");
     let mut d = png::Decoder::new(std::io::Cursor::new(bytes));
     d.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
     let mut r = d.read_info().map_err(broken)?;
     let (w, h) = (r.info().width, r.info().height);
     if w != 64 || (h != 64 && h != 32) {
-        return Err(bad(&format!("Розмір {w}×{h} не підходить: потрібно 64×64 або 64×32.")));
+        return Err(bad(&format!(
+            "The size {w}×{h} does not fit: 64×64 or 64×32 is needed."
+        )));
     }
-    let mut buf = vec![0; r.output_buffer_size().ok_or_else(|| bad("PNG пошкоджено."))?];
+    let mut buf = vec![0; r.output_buffer_size().ok_or_else(|| bad("The PNG is damaged."))?];
     let info = r.next_frame(&mut buf).map_err(broken)?;
     let px = &buf[..info.buffer_size()];
     let out = match info.color_type {
         png::ColorType::Rgba => px.to_vec(),
         png::ColorType::GrayscaleAlpha => px.chunks(2).flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
-        _ => return Err(bad("Непідтримуваний формат PNG.")),
+        _ => return Err(bad("Unsupported PNG format.")),
     };
     Ok((out, h))
 }
@@ -183,11 +185,7 @@ impl Store {
         let (png, slim) = normalize(bytes, slim)?;
         let id = id.map_or_else(crate::instances::new_id, String::from);
         write_atomic(&file(paths, &id)?, &png)?;
-        let name = if name.trim().is_empty() {
-            "Без назви"
-        } else {
-            name.trim()
-        };
+        let name = if name.trim().is_empty() { "Skin" } else { name.trim() };
         self.db.execute(
             "INSERT INTO skins (id, name, tags, slim, source, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6)
              ON CONFLICT(id) DO UPDATE SET name = ?2, tags = ?3, slim = ?4",
@@ -270,7 +268,7 @@ mod tests {
         let store = Store::open(&paths.database()).unwrap();
         for i in 0..100 {
             store
-                .put_skin(&paths, None, &format!("s{i}"), "", None, "файл", &png(64, 64))
+                .put_skin(&paths, None, &format!("s{i}"), "", None, "file", &png(64, 64))
                 .unwrap();
         }
         let t = std::time::Instant::now();

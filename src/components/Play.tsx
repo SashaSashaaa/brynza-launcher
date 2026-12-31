@@ -6,28 +6,38 @@ import { formatDate, kindLabel, LOADERS, nicknameError } from "../lib";
 import { drawScene, SCENE_H, SCENE_W } from "../scene";
 import { SignIn } from "./Account";
 import { Loading, Tabs } from "./ui";
+import { t } from "../i18n";
+import type { Key } from "../locales/uk";
 
-const ACCESS: Record<Provider, [boolean, string, string][]> = {
+const ACCESS: Record<Provider, [boolean, Key, Key][]> = {
   offline: [
-    [true, "Одиночна гра", "Після першого завантаження працює без інтернету"],
-    [true, "Гра в локальній мережі", "Світ має відкрити гравець, який теж увійшов офлайн"],
-    [true, "Сервери з online-mode=false", "Нік там не захищений: на серверах без AuthMe ним може зайти будь-хто"],
-    [false, "Офіційні сервери та Realms", "Потрібен вхід через Microsoft"],
-    [false, "Власний скін", "Щоб побачити свій скін в одиночній грі, потрібен мод CustomSkinLoader"],
+    [true, "Singleplayer", "Works without internet after the first download"],
+    [true, "LAN play", "The world must be opened by a player who is also offline"],
+    [
+      true,
+      "Servers with online-mode=false",
+      "Your nickname is not protected there: without AuthMe anyone can join under it",
+    ],
+    [false, "Official servers and Realms", "Requires a Microsoft account"],
+    [false, "Custom skin", "To see your skin in singleplayer you need the CustomSkinLoader mod"],
   ],
   ely: [
-    [true, "Одиночна гра", "Якщо ely.by не відповідає, гра запуститься офлайн під тим самим ніком"],
-    [true, "Сервери ely.by", "Сервери, які приймають вхід через ely.by"],
-    [true, "Власний скін", "Скін із твого профілю ely.by. Плагіни серверів можуть його замінити"],
-    [false, "Офіційні сервери та Realms", "Вони приймають лише вхід через Microsoft"],
+    [true, "Singleplayer", "If ely.by does not respond, the game starts offline under the same nickname"],
+    [true, "ely.by servers", "Servers that accept ely.by sign-in"],
+    [true, "Custom skin", "The skin from your ely.by profile. Server plugins may replace it"],
+    [false, "Official servers and Realms", "They accept only Microsoft sign-in"],
   ],
   microsoft: [
-    [true, "Одиночна гра", "Без інтернету гра запуститься під тим самим ніком"],
-    [true, "Офіційні сервери та Realms", "Для Realms потрібна окрема підписка"],
-    [true, "Власний скін", "Застосувати можна в розділі «Скіни»"],
+    [true, "Singleplayer", "Without internet the game starts under the same nickname"],
+    [true, "Official servers and Realms", "Realms needs a separate subscription"],
+    [true, "Custom skin", "Apply it in “Skins”"],
   ],
 };
-const TITLE = { offline: "в офлайн-режимі", ely: "з ely.by", microsoft: "з Microsoft" };
+const TITLE: Record<Provider, Key> = {
+  offline: "What works offline",
+  ely: "What works with ely.by",
+  microsoft: "What works with Microsoft",
+};
 
 export function Play() {
   const { settings, change, accounts, setAccount, list, listError, retry, inst, phase, work, act, go, queue } =
@@ -52,34 +62,34 @@ export function Play() {
       <section className="hero">
         <canvas ref={canvas} width={SCENE_W} height={SCENE_H} aria-hidden />
         <div className="hero-text">
-          <h1>{inst?.name ?? "Немає профілю"}</h1>
+          <h1>{inst?.name ?? t("No profile")}</h1>
           {inst && (
             <p>
               {inst.versionId}
               {inst.loader && ` · ${LOADERS[inst.loader]}`}
               {version && ` · ${kindLabel(version)}, ${formatDate(version.releaseTime)}`}
-              {version?.installed && " · завантажено"}
+              {version?.installed && ` · ${t("downloaded")}`}
             </p>
           )}
         </div>
         <button className="ghost" onClick={() => go("instances")} disabled={phase === "working"}>
-          Змінити профіль
+          {t("Switch profile")}
         </button>
       </section>
       {(listError || list?.offline) && (
         <p className="hint-line">
-          {listError ?? "Немає мережі: можна грати у вже завантажені версії."}{" "}
+          {listError ?? t("No network: you can play versions that are already downloaded.")}{" "}
           <button className="link" onClick={retry}>
-            Спробувати ще раз
+            {t("Try again")}
           </button>
         </p>
       )}
       {phase === "idle" && (
         <Tabs
-          label="Спосіб входу"
+          label={t("Sign-in method")}
           value={provider}
           options={[
-            ["offline", "Офлайн"],
+            ["offline", t("Offline")],
             ["ely", "ely.by"],
             ["microsoft", "Microsoft"],
           ]}
@@ -103,7 +113,7 @@ export function Play() {
         >
           {provider === "offline" ? (
             <div className="field">
-              <label htmlFor="nick">Нік для офлайн-гри</label>
+              <label htmlFor="nick">{t("Offline nickname")}</label>
               <input
                 id="nick"
                 value={settings.nickname}
@@ -119,12 +129,16 @@ export function Play() {
                 onBlur={() => setTouched(true)}
               />
               <span id="nick-note" className={showNickError ? "note bad" : "note"}>
-                {showNickError ? nickError : "За ніком гра розпізнає твій інвентар. Новий нік — новий гравець."}
+                {showNickError
+                  ? nickError
+                  : t("The game ties your inventory to this nickname. A new nickname is a new player.")}
               </span>
             </div>
           ) : (
             <div className="field">
-              <span className="label">Акаунт {provider === "ely" ? "ely.by" : "Microsoft"}</span>
+              <span className="label">
+                {t("{name} account", { name: provider === "ely" ? "ely.by" : "Microsoft" })}
+              </span>
               <strong className="who">{account?.name}</strong>
               {phase === "idle" && (
                 <span className="row">
@@ -138,7 +152,7 @@ export function Play() {
                       })
                     }
                   >
-                    Вийти
+                    {t("Sign out")}
                   </button>
                 </span>
               )}
@@ -146,26 +160,30 @@ export function Play() {
           )}
           {phase === "running" ? (
             <button type="button" className="block stop" onClick={() => void api.stopGame()}>
-              Зупинити гру
+              {t("Stop game")}
             </button>
           ) : (
             <button className="block play" disabled={!inst || left > 0}>
-              {left ? `Чекаю моди: ${left}` : version && !version.installed ? "Завантажити й грати" : "Грати"}
+              {left
+                ? t("Waiting for mods: {n}", { n: left })
+                : version && !version.installed
+                  ? t("Download and play")
+                  : t("Start game")}
             </button>
           )}
         </form>
       )}
       <section className="access" aria-labelledby="access-title">
-        <h2 id="access-title">Що доступно {TITLE[provider]}</h2>
+        <h2 id="access-title">{t(TITLE[provider])}</h2>
         <ul>
           {ACCESS[provider].map(([ok, name, detail]) => (
             <li key={name} className={ok ? "yes" : "no"}>
               <span className="mark" aria-hidden />
               <strong>
-                {name}
-                <span className="sr"> — {ok ? "доступно" : "недоступно"}</span>
+                {t(name)}
+                <span className="sr">: {ok ? t("available") : t("unavailable")}</span>
               </strong>
-              <span>{detail}</span>
+              <span>{t(detail)}</span>
             </li>
           ))}
         </ul>

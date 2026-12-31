@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Advice, LogLine } from "../api";
+import { t, tx } from "../i18n";
 
 const BAD = new Set(["WARN", "ERROR", "FATAL"]);
 
@@ -24,21 +25,21 @@ export function Journal({ log, running, advice }: { log: LogLine[]; running: boo
   return (
     <>
       <header className="head">
-        <h1>Журнал</h1>
+        <h1>{t("Log")}</h1>
         <label className="check">
           <input type="checkbox" checked={onlyBad} onChange={(e) => setOnlyBad(e.target.checked)} />
-          Лише попередження й помилки
+          {t("Warnings and errors only")}
         </label>
         <button className="ghost" onClick={() => void copy()} disabled={lines.length === 0}>
-          {copied ? "Скопійовано" : "Копіювати"}
+          {copied ? t("Copied") : t("Copy")}
         </button>
       </header>
       {advice.length > 0 && (
         <ul className="advice">
           {advice.map((a) => (
             <li key={a.title}>
-              <strong>{a.title}</strong>
-              <span>{a.advice}</span>
+              <strong>{tx(a.title)}</strong>
+              <span>{tx(a.advice)}</span>
             </li>
           ))}
         </ul>
@@ -46,10 +47,10 @@ export function Journal({ log, running, advice }: { log: LogLine[]; running: boo
       {lines.length === 0 ? (
         <p className="empty">
           {log.length > 0
-            ? "Попереджень і помилок немає."
+            ? t("No warnings or errors.")
             : running
-              ? "Чекаю на перші повідомлення гри…"
-              : "Тут з'являться повідомлення гри після запуску."}
+              ? t("Waiting for the first game messages…")
+              : t("Game messages will appear here after launch.")}
         </p>
       ) : (
         <div
@@ -57,7 +58,7 @@ export function Journal({ log, running, advice }: { log: LogLine[]; running: boo
           ref={box}
           tabIndex={0}
           role="log"
-          aria-label="Повідомлення гри"
+          aria-label={t("Game messages")}
           onScroll={(e) => {
             const el = e.currentTarget;
             stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;

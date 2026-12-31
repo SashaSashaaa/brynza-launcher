@@ -24,15 +24,17 @@ import { Worlds } from "./components/Worlds";
 import { AppCtx, type Ctx, type Page, type Phase } from "./ctx";
 import { errorText } from "./lib";
 import { Queue, share, useQueue } from "./queue";
+import { setLang, t, tx } from "./i18n";
+import type { Key } from "./locales/uk";
 
-const PAGES: [Page, string][] = [
-  ["play", "Гра"],
-  ["instances", "Профілі"],
-  ["mods", "Моди"],
-  ["skins", "Скіни"],
-  ["worlds", "Світи"],
-  ["journal", "Журнал"],
-  ["settings", "Налаштування"],
+const PAGES: [Page, Key][] = [
+  ["play", "Play"],
+  ["instances", "Profiles"],
+  ["mods", "Mods"],
+  ["skins", "Skins"],
+  ["worlds", "Worlds"],
+  ["journal", "Log"],
+  ["settings", "Settings"],
 ];
 const Skins = lazy(() => import("./components/Skins").then((m) => ({ default: m.Skins })));
 const MAX_LOG = 5000;
@@ -93,7 +95,7 @@ export default function App() {
     api
       .saveInstance({
         id: "",
-        name: "Основний",
+        name: "Minecraft",
         versionId,
         loader: null,
         loaderVersion: null,
@@ -120,6 +122,7 @@ export default function App() {
       on<Progress>("progress", setProgress),
       on<Progress>("queue-progress", (p) => queue.setProgress(p)),
       on<LogLine>("game-log", (l) => {
+        if (l.source === "Brynza Launcher") l.text = tx(l.text);
         pending.current.push(l);
         tail.current.push(l.text);
         if (tail.current.length > 2000) tail.current.splice(0, 1000);
@@ -128,7 +131,10 @@ export default function App() {
       on<Exit>("game-exit", ({ code, stopped }) => {
         setPhase("idle");
         if (stopped || code === 0) return;
-        setMessage({ tone: "error", text: `Гра завершилася з помилкою${code === null ? "" : ` (код ${code})`}.` });
+        setMessage({
+          tone: "error",
+          text: code === null ? t("The game crashed.") : t("The game crashed (code {code}).", { code }),
+        });
         if (instId.current) void api.diagnose(instId.current, tail.current.join("\n")).then(setAdvice, () => {});
       }),
     ];
@@ -224,12 +230,13 @@ export default function App() {
     const t = window.setTimeout(() => setMessage(null), 5000);
     return () => window.clearTimeout(t);
   }, [message]);
+  if (settings) setLang(settings.lang);
   if (!ctx || !info || !settings) return <div className="boot">{message?.text}</div>;
 
   return (
     <AppCtx.Provider value={ctx}>
       <div className="shell">
-        <nav className="side" aria-label="Розділи">
+        <nav className="side" aria-label={t("Sections")}>
           <div className="brand">
             <img src={logo} width={40} height={40} alt="" />
             <span>
@@ -240,20 +247,20 @@ export default function App() {
           </div>
           {PAGES.map(([id, label]) => (
             <button key={id} className="nav" aria-current={page === id ? "page" : undefined} onClick={() => go(id)}>
-              {label}
+              {t(label)}
               {id === "mods" && total !== null && <span className="nav-load">{total}%</span>}
             </button>
           ))}
           <div className="side-foot">
             {update && (
               <button className="link" onClick={() => void api.openSite("releases")}>
-                Оновити до {update}
+                {t("Update to {version}", { version: update })}
               </button>
             )}
             <p>
-              Неофіційний лаунчер, не пов'язаний із Mojang і Microsoft.
+              {t("Unofficial launcher, not affiliated with Mojang or Microsoft.")}
               <br />
-              Версія {info.launcherVersion}
+              {t("Version {version}", { version: info.launcherVersion })}
             </p>
           </div>
         </nav>
@@ -263,11 +270,11 @@ export default function App() {
               <span>{message.text}</span>
               {message.tone === "error" && log.length > 0 && page !== "journal" && (
                 <button className="link" onClick={() => go("journal")}>
-                  {advice.length ? "Що робити" : "Відкрити журнал"}
+                  {advice.length ? t("What to do") : t("Open log")}
                 </button>
               )}
               <button className="link" onClick={() => setMessage(null)}>
-                Закрити
+                {t("Close")}
               </button>
             </div>
           )}

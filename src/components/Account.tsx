@@ -3,6 +3,7 @@ import { api, type DeviceCode, type Provider } from "../api";
 import { useApp } from "../ctx";
 import { errorText } from "../lib";
 import { ElyLogin } from "./ElyLogin";
+import { t } from "../i18n";
 
 export function SignIn({ provider }: { provider: Provider }) {
   const { setAccount } = useApp();
@@ -16,8 +17,9 @@ function MicrosoftLogin() {
   if (!info.microsoftEnabled)
     return (
       <p className="launch hint-line">
-        Вхід через Microsoft готовий у коді, але чекає на схвалення доступу до Minecraft API. Поки що грай офлайн або
-        через ely.by.
+        {t(
+          "Microsoft sign-in is ready in the code but is waiting for access to the Minecraft API. For now, play offline or through ely.by.",
+        )}
       </p>
     );
   const start = async () => {
@@ -34,24 +36,27 @@ function MicrosoftLogin() {
   return (
     <div className="launch">
       <div className="field">
-        <span className="label">{code ? "Введи цей код на сайті Microsoft" : "Акаунт Microsoft"}</span>
+        <span className="label">
+          {code ? t("Enter this code on the Microsoft site") : t("{name} account", { name: "Microsoft" })}
+        </span>
         {code && <strong className="who select">{code.user_code}</strong>}
         <span className={error ? "note bad" : "note"}>
-          {error ?? (code ? "Чекаю на підтвердження в браузері…" : "Потрібен акаунт із купленою Java Edition.")}
+          {error ??
+            (code ? t("Waiting for confirmation in the browser…") : t("You need an account that owns Java Edition."))}
         </span>
       </div>
       {code ? (
         <>
           <button className="ghost" onClick={() => void api.cancel()}>
-            Скасувати
+            {t("Cancel")}
           </button>
           <button className="block" onClick={() => void api.openSite("microsoft-code")}>
-            Відкрити сайт
+            {t("Open site")}
           </button>
         </>
       ) : (
         <button className="block" onClick={() => void start()}>
-          Увійти
+          {t("Sign in")}
         </button>
       )}
     </div>

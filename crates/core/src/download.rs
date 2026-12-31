@@ -65,7 +65,7 @@ impl Downloader {
             .connect_timeout(Duration::from_secs(10))
             .read_timeout(Duration::from_secs(30))
             .build()
-            .map_err(|e| Error::Other(format!("Не вдалося підготувати мережу: {e}")))?;
+            .map_err(|e| Error::Other(format!("Could not prepare the network: {e}")))?;
         Ok(Downloader { client, retry_delay })
     }
 
@@ -120,7 +120,7 @@ impl Downloader {
         while let Some(c) = res.chunk().await.map_err(|_| network(url))? {
             out.extend_from_slice(&c);
             if out.len() > max {
-                return Err(Error::Other("Файл завеликий.".into()));
+                return Err(Error::Other("The file is too large.".into()));
             }
         }
         Ok(out)
@@ -322,7 +322,7 @@ fn host(url: &str) -> String {
     reqwest::Url::parse(url)
         .ok()
         .and_then(|u| u.host_str().map(String::from))
-        .unwrap_or_else(|| "сервером".into())
+        .unwrap_or_else(|| "the server".into())
 }
 
 fn network(url: &str) -> Error {

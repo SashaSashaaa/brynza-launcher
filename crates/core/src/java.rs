@@ -116,7 +116,7 @@ async fn managed(
             Err(e) => local.ok_or(e)?,
         },
     };
-    let manifest: RuntimeManifest = parse("список файлів Java", &bytes)?;
+    let manifest: RuntimeManifest = parse("the Java file list", &bytes)?;
 
     let mut tasks = Vec::new();
     let mut links = Vec::new();
@@ -162,7 +162,7 @@ async fn remote_manifest(
         Ok(b) => b,
         Err(e) => std::fs::read(&cache).map_err(|_| e)?,
     };
-    let index: RuntimeIndex = parse("список Java від Mojang", &bytes)?;
+    let index: RuntimeIndex = parse("Mojang's Java list", &bytes)?;
     write_atomic(&cache, &bytes)?;
     let entry = index
         .get(key)
@@ -206,9 +206,9 @@ pub async fn probe(path: &Path) -> Result<JavaInfo> {
     let run = tokio::time::timeout(std::time::Duration::from_secs(15), cmd.output());
     let out = run
         .await
-        .map_err(|_| broken("немає відповіді".into()))?
+        .map_err(|_| broken("no response".into()))?
         .map_err(|e| broken(e.to_string()))?;
-    parse_properties(&String::from_utf8_lossy(&out.stderr)).ok_or_else(|| broken("це не схоже на Java".into()))
+    parse_properties(&String::from_utf8_lossy(&out.stderr)).ok_or_else(|| broken("this does not look like Java".into()))
 }
 
 fn parse_properties(text: &str) -> Option<JavaInfo> {

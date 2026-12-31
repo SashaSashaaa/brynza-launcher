@@ -1,3 +1,4 @@
+import type { Lang } from "./i18n";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
@@ -7,6 +8,7 @@ export type Kind = "mod" | "resourcepack" | "shader" | "modpack";
 export type Outcome = "done" | "cancelled";
 export type Profile = { uuid: string; name: string };
 export type Settings = {
+  lang: Lang;
   provider: Provider;
   nickname: string;
   instanceId: string | null;
@@ -14,6 +16,7 @@ export type Settings = {
   versionId: string | null;
   memoryMb: number;
   javaPath: string | null;
+  fullscreen: boolean;
   showSnapshots: boolean;
   showOld: boolean;
   noticeAccepted: boolean;

@@ -92,7 +92,7 @@ async fn login_password_and_second_factor() {
     let run = |p: &'static str, c: Option<&'static str>| ely.login(" taras ", p, c, "ct");
     assert!(matches!(run("wrong", None).await, Err(Error::BadCredentials)));
     assert!(matches!(run("pa:ss", None).await, Err(Error::TwoFactorRequired)));
-    assert!(matches!(run("pa:ss", Some("000000")).await, Err(Error::Auth(m)) if m.contains("код")));
+    assert!(matches!(run("pa:ss", Some("000000")).await, Err(Error::Auth(m)) if m.contains("code")));
     let (profile, tokens) = run("pa:ss", Some(" 123456 ")).await.ok().unwrap();
     assert_eq!(profile, saved().0);
     assert_eq!(tokens.access_token, "new-token");

@@ -3,6 +3,7 @@ import { useApp } from "../ctx";
 import { percent } from "../lib";
 import { share, useQueue } from "../queue";
 import { Icon } from "./ui";
+import { t } from "../i18n";
 
 /** Черга завантажень: стоїть у заголовку, а після прокручування — тонкою смугою зверху. */
 export function Downloads({ slim }: { slim?: boolean }) {
@@ -25,21 +26,31 @@ export function Downloads({ slim }: { slim?: boolean }) {
   if (!jobs.length || (slim && !now)) return null;
   const shown = now ?? jobs[jobs.length - 1];
   return (
-    <section className={slim ? "dl slim" : "dl"} aria-label="Завантаження">
+    <section className={slim ? "dl slim" : "dl"} aria-label={t("Downloads")}>
       <button type="button" className="dl-main" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Icon url={shown.iconUrl} size={slim ? 24 : 36} />
         <span className="dl-text">
           <strong>
-            {now ? now.title : failed ? `Не вдалося встановити: ${failed}` : `Готово, встановлено: ${jobs.length}`}
+            {now
+              ? now.title
+              : failed
+                ? t("Could not install: {n}", { n: failed })
+                : t("Done, installed: {n}", { n: jobs.length })}
           </strong>
           {!slim && (
             <span>
-              {now ? (waiting ? `Ще в черзі: ${waiting}` : "Останнє в черзі") : failed ? "Показати, що сталося" : ""}
+              {now
+                ? waiting
+                  ? t("Still queued: {n}", { n: waiting })
+                  : t("Last in the queue")
+                : failed
+                  ? t("Show what happened")
+                  : ""}
             </span>
           )}
         </span>
         {now && <span className="dl-pct">{pct == null ? "…" : `${pct}%`}</span>}
-        {slim && waiting > 0 && <span className="note">ще {waiting}</span>}
+        {slim && waiting > 0 && <span className="note">{t("{n} more", { n: waiting })}</span>}
       </button>
       <div
         className="dl-bar"
@@ -60,32 +71,32 @@ export function Downloads({ slim }: { slim?: boolean }) {
                   <span className={j.state === "fail" ? "bad" : ""}>
                     {j.state === "run"
                       ? pct == null
-                        ? "Шукаю залежності"
-                        : `Завантажую, ${pct}%`
+                        ? t("Looking for dependencies")
+                        : t("Downloading, {pct}%", { pct })
                       : j.state === "wait"
-                        ? "У черзі"
+                        ? t("Queued")
                         : j.state === "done"
-                          ? "Установлено"
+                          ? t("Installed")
                           : j.error}
                   </span>
                 </span>
                 {j.state === "fail" && (
                   <button type="button" className="link" onClick={() => queue.add(j)}>
-                    Повторити
+                    {t("Retry")}
                   </button>
                 )}
                 {j.state !== "done" && (
                   <button type="button" className="link" onClick={() => queue.cancel(j.key)}>
-                    {j.state === "fail" ? "Прибрати" : "Скасувати"}
+                    {j.state === "fail" ? t("Remove") : t("Cancel")}
                   </button>
                 )}
               </li>
             ))}
           </ul>
           <footer>
-            <span className="note">{total === null ? "" : `Усього готово ${total}%`}</span>
+            <span className="note">{total === null ? "" : t("Total done: {pct}%", { pct: total })}</span>
             <button type="button" className="link" onClick={() => (now ? queue.cancelAll() : queue.clear())}>
-              {now ? "Скасувати все" : "Очистити"}
+              {now ? t("Cancel all") : t("Clear")}
             </button>
           </footer>
         </div>

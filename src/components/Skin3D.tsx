@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { SkinViewer, WalkingAnimation } from "skinview3d";
+import { t } from "../i18n";
 
 export function Skin3D({ image, slim, tick = 0 }: { image: string | HTMLCanvasElement; slim: boolean; tick?: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -27,13 +28,13 @@ export function Skin3D({ image, slim, tick = 0 }: { image: string | HTMLCanvasEl
   useEffect(() => {
     if (viewer.current) viewer.current.animation = walk ? new WalkingAnimation() : null;
   }, [walk]);
-  if (failed) return <p className="note">3D-перегляд недоступний: система не підтримує WebGL.</p>;
+  if (failed) return <p className="note">{t("3D preview is unavailable: this system does not support WebGL.")}</p>;
   return (
     <div className="viewer">
-      <canvas ref={canvas} aria-label="3D-перегляд скіна. Тягни, щоб обертати" />
+      <canvas ref={canvas} aria-label={t("3D skin preview. Drag to rotate")} />
       <label className="check">
         <input type="checkbox" checked={walk} onChange={(e) => setWalk(e.target.checked)} />
-        Ходьба
+        {t("Walking")}
       </label>
     </div>
   );

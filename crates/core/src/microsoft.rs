@@ -40,7 +40,7 @@ pub struct Microsoft<'a> {
 impl<'a> Microsoft<'a> {
     pub fn new(dl: &'a Downloader) -> Result<Self> {
         let id = CLIENT_ID.filter(|s| !s.is_empty());
-        let id = id.ok_or_else(|| Error::Auth("У цій збірці вхід через Microsoft ще не ввімкнено.".into()))?;
+        let id = id.ok_or_else(|| Error::Auth("Microsoft sign-in is not enabled in this build yet.".into()))?;
         Ok(Microsoft {
             dl,
             client_id: id.into(),
@@ -60,7 +60,7 @@ impl<'a> Microsoft<'a> {
             )
             .await?;
         self.ok(status, &b)?;
-        parse("код входу Microsoft", &b)
+        parse("the Microsoft sign-in code", &b)
     }
 
     /// Чекає, поки користувач підтвердить код у браузері.
@@ -78,17 +78,17 @@ impl<'a> Microsoft<'a> {
                 Err(e) if e.is_connectivity() => continue,
                 r => r?,
             };
-            let v: Value = parse("відповідь Microsoft", &b)?;
+            let v: Value = parse("the Microsoft response", &b)?;
             match v["error"].as_str() {
                 None if status == 200 => return self.finish(&v).await,
                 Some("authorization_pending") => {}
                 Some("slow_down") => pause += 5,
-                Some("authorization_declined") => return Err(Error::Auth("Вхід скасовано.".into())),
+                Some("authorization_declined") => return Err(Error::Auth("Sign-in cancelled.".into())),
                 Some("expired_token") => break,
-                _ => return Err(Error::Auth("Microsoft відхилив вхід.".into())),
+                _ => return Err(Error::Auth("Microsoft rejected the sign-in.".into())),
             }
         }
-        Err(Error::Auth("Час для входу вийшов. Спробуй ще раз.".into()))
+        Err(Error::Auth("The sign-in timed out. Try again.".into()))
     }
 
     pub async fn prepare(&self, profile: &Profile, tokens: &Tokens) -> Result<(Ready, Option<Tokens>)> {
@@ -116,7 +116,7 @@ impl<'a> Microsoft<'a> {
                 return Err(Error::SessionExpired);
             }
             self.ok(status, &b)?;
-            self.finish(&parse("відповідь Microsoft", &b)?).await
+            self.finish(&parse("the Microsoft response", &b)?).await
         };
         match fresh.await {
             Ok((p, t)) => Ok((Ready::Online(session(&p, &t.access, "msa"), p), Some(t))),
@@ -129,26 +129,26 @@ impl<'a> Microsoft<'a> {
         let field = |v: &Value, k: &str| {
             v[k].as_str()
                 .map(String::from)
-                .ok_or_else(|| Error::Auth("Неповна відповідь Microsoft.".into()))
+                .ok_or_else(|| Error::Auth("Incomplete Microsoft response.".into()))
         };
         let ms = field(oauth, "access_token")?;
         let body = json!({"Properties": {"AuthMethod": "RPS", "SiteName": "user.auth.xboxlive.com", "RpsTicket": format!("d={ms}")},
             "RelyingParty": "http://auth.xboxlive.com", "TokenType": "JWT"});
         let (status, b) = self.dl.post_json(&self.xbl, &body).await?;
         self.ok(status, &b)?;
-        let xbl: Value = parse("відповідь Xbox", &b)?;
+        let xbl: Value = parse("the Xbox response", &b)?;
         let body = json!({"Properties": {"SandboxId": "RETAIL", "UserTokens": [field(&xbl, "Token")?]},
             "RelyingParty": "rp://api.minecraftservices.com/", "TokenType": "JWT"});
         let (status, b) = self.dl.post_json(&self.xsts, &body).await?;
-        let xsts: Value = parse("відповідь Xbox", &b)?;
+        let xsts: Value = parse("the Xbox response", &b)?;
         if status == 401 {
             return Err(Error::Auth(
                 match xsts["XErr"].as_u64() {
-                    Some(2148916233) => "Цей акаунт Microsoft не має профілю Xbox. Створи його на xbox.com.",
-                    Some(2148916235) => "Xbox Live недоступний у твоїй країні.",
-                    Some(2148916236 | 2148916237) => "Потрібне підтвердження віку на xbox.com.",
-                    Some(2148916238) => "Дитячий акаунт треба додати до сімейної групи Microsoft.",
-                    _ => "Xbox Live відхилив вхід.",
+                    Some(2148916233) => "This Microsoft account has no Xbox profile. Create one at xbox.com.",
+                    Some(2148916235) => "Xbox Live is not available in your country.",
+                    Some(2148916236 | 2148916237) => "Age verification is required at xbox.com.",
+                    Some(2148916238) => "A child account must be added to a Microsoft family group.",
+                    _ => "Xbox Live rejected the sign-in.",
                 }
                 .into(),
             ));
@@ -162,23 +162,21 @@ impl<'a> Microsoft<'a> {
             .await?;
         if status == 403 {
             return Err(Error::Auth(
-                "Mojang ще не схвалив доступ цього лаунчера до Minecraft API.".into(),
+                "Mojang has not approved this launcher's access to the Minecraft API yet.".into(),
             ));
         }
         self.ok(status, &b)?;
-        let mc: Value = parse("відповідь Minecraft", &b)?;
+        let mc: Value = parse("the Minecraft response", &b)?;
         let access = field(&mc, "access_token")?;
         let (status, b) = self
             .dl
             .get_auth(&format!("{}/minecraft/profile", self.services), &access)
             .await?;
         if status == 404 {
-            return Err(Error::Auth(
-                "На цьому акаунті немає купленого Minecraft: Java Edition.".into(),
-            ));
+            return Err(Error::Auth("This account does not own Minecraft: Java Edition.".into()));
         }
         self.ok(status, &b)?;
-        let p: Value = parse("профіль Minecraft", &b)?;
+        let p: Value = parse("the Minecraft profile", &b)?;
         let profile = Profile {
             uuid: dashed(&field(&p, "id")?)?,
             name: field(&p, "name")?,
@@ -206,7 +204,7 @@ impl<'a> Microsoft<'a> {
     fn ok(&self, status: u16, _body: &[u8]) -> Result<()> {
         match status {
             200..=299 => Ok(()),
-            401 => Err(Error::Auth("Сесія Microsoft закінчилася. Увійди ще раз.".into())),
+            401 => Err(Error::Auth("Your Microsoft session has expired. Sign in again.".into())),
             _ => Err(Error::Http {
                 host: "Microsoft".into(),
                 status,

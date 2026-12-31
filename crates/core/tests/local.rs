@@ -150,5 +150,5 @@ async fn microsoft_chain() {
         .err()
         .unwrap()
         .to_string()
-        .contains("немає купленого"));
+        .contains("does not own"));
 }

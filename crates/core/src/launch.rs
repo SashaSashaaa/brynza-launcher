@@ -81,6 +81,11 @@ pub fn build_args(
     out
 }
 
+/// `--fullscreen` розуміють версії з іменованими аргументами, тобто від 1.6.
+pub fn supports_fullscreen(d: &crate::versions::VersionDetail) -> bool {
+    d.arguments.is_some() || d.minecraft_arguments.as_ref().is_some_and(|a| a.contains("--"))
+}
+
 /// Один прохід, тому значення з `${...}` усередині вдруге не розгортаються.
 /// Невідомі змінні стають порожніми.
 fn substitute(input: &str, vars: &HashMap<&str, String>) -> String {
@@ -196,7 +201,7 @@ fn redacting(secrets: Vec<String>, next: OnGameEvent) -> OnGameEvent {
         next(match event {
             GameEvent::Log(mut line) => {
                 for s in &secrets {
-                    line.text = line.text.replace(s, "<приховано>");
+                    line.text = line.text.replace(s, "<hidden>");
                 }
                 GameEvent::Log(line)
             }

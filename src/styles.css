@@ -1029,3 +1029,86 @@ svg.icon {
     animation: none;
   }
 }
+
+.act {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  color: var(--muted);
+  background: var(--raised);
+  border: 2px solid var(--line);
+}
+.act svg {
+  fill: currentColor;
+}
+.act:hover:not(:disabled) {
+  color: var(--ink);
+  border-color: var(--muted);
+}
+.act.on {
+  color: var(--moss);
+}
+.act.danger,
+.act.danger:hover:not(:disabled) {
+  color: var(--ground);
+  background: var(--bad);
+  border-color: var(--bad);
+}
+.act:disabled {
+  opacity: 1;
+}
+.act:disabled svg {
+  opacity: 0.45;
+}
+.tip {
+  position: absolute;
+  z-index: 5;
+  right: -2px;
+  bottom: calc(100% + 6px);
+  padding: 4px 9px;
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--ground);
+  background: var(--ink);
+  pointer-events: none;
+  visibility: hidden;
+}
+.act:hover .tip,
+.act:focus-visible .tip,
+.act.danger .tip {
+  visibility: visible;
+}
+.act.danger .tip {
+  background: var(--bad);
+}
+
+.langs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.langs button {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  background: var(--raised);
+  border: 2px solid var(--line);
+}
+.langs button:hover {
+  border-color: var(--muted);
+}
+.langs [aria-pressed="true"] {
+  border-color: var(--lamp);
+}
+.notice .langs {
+  margin-bottom: 20px;
+}
+.notice .langs button {
+  padding: 5px 8px;
+  font-size: 13px;
+}

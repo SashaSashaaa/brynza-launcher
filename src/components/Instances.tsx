@@ -3,7 +3,8 @@ import { api, type Hit, type Instance, type Loader } from "../api";
 import { useApp } from "../ctx";
 import { errorText, filterVersions, formatTime, gigabytes, kindLabel, LOADERS } from "../lib";
 import { Hits } from "./Mods";
-import { Confirm, Loading } from "./ui";
+import { Act, Loading } from "./ui";
+import { t } from "../i18n";
 
 const EMPTY: Instance = {
   id: "",
@@ -20,7 +21,7 @@ export function Instances() {
   const [edit, setEdit] = useState<Instance | null>(null);
   const [packs, setPacks] = useState(false);
   const imported = async (project: string | null) => {
-    const i = await work(() => api.importPack(project), "Модпак установлено.");
+    const i = await work(() => api.importPack(project), t("Modpack installed."));
     if (i) {
       await reload();
       change({ instanceId: i.id });
@@ -38,12 +39,12 @@ export function Instances() {
     return (
       <>
         <header className="head">
-          <h1>Модпаки</h1>
+          <h1>{t("Modpacks")}</h1>
           <button className="ghost" onClick={() => void imported(null)}>
-            З файлу .mrpack
+            {t("From .mrpack file")}
           </button>
           <button className="ghost" onClick={() => setPacks(false)}>
-            Назад
+            {t("Back")}
           </button>
         </header>
         <Hits kind="modpack" id={null} have={new Set()} onInstall={(h: Hit) => void imported(h.projectId)} />
@@ -52,12 +53,12 @@ export function Instances() {
   return (
     <>
       <header className="head">
-        <h1>Профілі</h1>
+        <h1>{t("Profiles")}</h1>
         <button className="ghost" onClick={() => setPacks(true)}>
-          Модпаки
+          {t("Modpacks")}
         </button>
         <button className="block small" onClick={() => setEdit({ ...EMPTY, versionId: list?.latest.release ?? "" })}>
-          Новий профіль
+          {t("New profile")}
         </button>
       </header>
       <ul className="rows">
@@ -77,35 +78,30 @@ export function Instances() {
                 {i.lastPlayed ? ` · ${formatTime(i.lastPlayed)}` : ""}
               </span>
             </button>
-            <button className="ghost" onClick={() => setEdit(i)}>
-              Змінити
-            </button>
-            <button
-              className="ghost"
+            <Act icon="edit" label={t("Edit")} onClick={() => setEdit(i)} />
+            <Act
+              icon="copy"
+              label={t("Copy")}
               onClick={() =>
                 void act(async () => {
                   await api.copyInstance(i.id);
                   await reload();
-                }, "Копію створено.")
+                }, t("Copy created."))
               }
-            >
-              Копіювати
-            </button>
-            <button className="ghost" onClick={() => void act(() => api.exportPack(i.id))}>
-              Експорт
-            </button>
-            <Confirm
-              ask="Разом зі світами?"
+            />
+            <Act icon="export" label={t("Export")} onClick={() => void act(() => api.exportPack(i.id))} />
+            <Act
+              icon="trash"
+              label={t("Delete")}
+              ask={t("Along with its worlds?")}
               disabled={phase !== "idle"}
-              onYes={() =>
+              onClick={() =>
                 void act(async () => {
                   await api.deleteInstance(i.id);
                   await reload();
-                }, "Профіль переміщено в кошик.")
+                }, t("Profile moved to the trash."))
               }
-            >
-              Видалити
-            </Confirm>
+            />
           </li>
         ))}
       </ul>
@@ -147,9 +143,9 @@ function Editor({ start, onClose }: { start: Instance; onClose: () => void }) {
   return (
     <>
       <header className="head">
-        <h1>{start.id ? "Змінити профіль" : "Новий профіль"}</h1>
+        <h1>{start.id ? t("Edit profile") : t("New profile")}</h1>
         <button className="ghost" onClick={onClose}>
-          Скасувати
+          {t("Cancel")}
         </button>
         <button
           className="block small"
@@ -166,29 +162,29 @@ function Editor({ start, onClose }: { start: Instance; onClose: () => void }) {
             })
           }
         >
-          Зберегти
+          {t("Save")}
         </button>
       </header>
       <div className="split">
         <div className="settings">
           <div className="field">
-            <label htmlFor="i-name">Назва</label>
+            <label htmlFor="i-name">{t("Name")}</label>
             <input
               id="i-name"
               value={i.name}
               maxLength={60}
-              placeholder="Наприклад, Виживання"
+              placeholder={t("For example, Survival")}
               onChange={(e) => set({ name: e.target.value })}
             />
           </div>
           <div className="field">
-            <label htmlFor="i-loader">Завантажувач модів</label>
+            <label htmlFor="i-loader">{t("Mod loader")}</label>
             <select
               id="i-loader"
               value={i.loader ?? ""}
               onChange={(e) => set({ loader: (e.target.value || null) as Loader | null, loaderVersion: null })}
             >
-              <option value="">Без модів</option>
+              <option value="">{t("No mods")}</option>
               {Object.entries(LOADERS).map(([id, name]) => (
                 <option key={id} value={id}>
                   {name}
@@ -198,7 +194,7 @@ function Editor({ start, onClose }: { start: Instance; onClose: () => void }) {
             {i.loader &&
               (builds?.length ? (
                 <select
-                  aria-label="Версія завантажувача"
+                  aria-label={t("Loader version")}
                   value={i.loaderVersion ?? ""}
                   onChange={(e) => set({ loaderVersion: e.target.value })}
                 >
@@ -208,7 +204,10 @@ function Editor({ start, onClose }: { start: Instance; onClose: () => void }) {
                 </select>
               ) : (
                 <span className={error || builds ? "note bad" : "note"}>
-                  {error ?? (builds ? `${LOADERS[i.loader]} не підтримує ${i.versionId}.` : "Шукаю версії…")}
+                  {error ??
+                    (builds
+                      ? t("{loader} does not support {version}.", { loader: LOADERS[i.loader], version: i.versionId })
+                      : t("Looking for versions…"))}
                 </span>
               ))}
           </div>
@@ -219,12 +218,13 @@ function Editor({ start, onClose }: { start: Instance; onClose: () => void }) {
                 checked={i.memoryMb !== null}
                 onChange={(e) => set({ memoryMb: e.target.checked ? settings.memoryMb : null })}
               />
-              Окрема пам'ять{i.memoryMb ? `: ${gigabytes(i.memoryMb)}` : ""}
+              {t("Separate memory limit")}
+              {i.memoryMb ? `: ${gigabytes(i.memoryMb)}` : ""}
             </label>
             {i.memoryMb !== null && (
               <input
                 type="range"
-                aria-label="Пам'ять"
+                aria-label={t("Memory")}
                 min={1024}
                 max={Math.max(2048, Math.min(32768, Math.floor(info.totalMemoryMb / 512) * 512))}
                 step={512}
@@ -235,15 +235,17 @@ function Editor({ start, onClose }: { start: Instance; onClose: () => void }) {
           </div>
           {start.id && i.versionId !== start.versionId && (
             <p className="note bad">
-              Світи оновляться до нової версії й можуть не відкритися в старій. Спершу зроби копію в розділі «Світи».
+              {t(
+                "Worlds will be upgraded to the new version and may not open in the old one. Create a backup in “Worlds” first.",
+              )}
             </p>
           )}
         </div>
         <div className="pick">
           <input
             type="search"
-            aria-label="Пошук версії"
-            placeholder="Версія, наприклад 1.12.2"
+            aria-label={t("Search versions")}
+            placeholder={t("Version, for example 1.12.2")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
@@ -254,7 +256,7 @@ function Editor({ start, onClose }: { start: Instance; onClose: () => void }) {
                 checked={settings.showSnapshots}
                 onChange={(e) => change({ showSnapshots: e.target.checked })}
               />
-              Снапшоти
+              {t("Snapshots")}
             </label>
             <label className="check">
               <input
@@ -262,7 +264,7 @@ function Editor({ start, onClose }: { start: Instance; onClose: () => void }) {
                 checked={settings.showOld}
                 onChange={(e) => change({ showOld: e.target.checked })}
               />
-              Бета, альфа й давніші
+              {t("Beta, alpha and older")}
             </label>
           </div>
           {listError && <p className="note bad">{listError}</p>}
@@ -272,7 +274,7 @@ function Editor({ start, onClose }: { start: Instance; onClose: () => void }) {
                 <button aria-pressed={v.id === i.versionId} onClick={() => set({ versionId: v.id })}>
                   <strong>{v.id}</strong>
                   <span>{kindLabel(v)}</span>
-                  <span className="state">{v.installed ? "Завантажено" : ""}</span>
+                  <span className="state">{v.installed ? t("Downloaded") : ""}</span>
                 </button>
               </li>
             ))}

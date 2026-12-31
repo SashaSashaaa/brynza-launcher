@@ -91,7 +91,7 @@ pub fn backup(paths: &Paths, inst: &str, world: &str) -> Result<String> {
     single_name(world)?;
     let dir = paths.instance(inst)?.join("saves").join(world);
     if !dir.join("level.dat").is_file() {
-        return Err(Error::Other("Світ не знайдено.".into()));
+        return Err(Error::Other("World not found.".into()));
     }
     let ms = std::time::SystemTime::now()
         .duration_since(UNIX_EPOCH)

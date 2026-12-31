@@ -178,7 +178,7 @@ pub async fn search(
         "{API}/search?limit=20&offset={offset}&query={q}&facets={}",
         enc(&json!(facets))
     );
-    parse("відповідь Modrinth", &dl.get_bytes(&url).await?)
+    parse("the Modrinth response", &dl.get_bytes(&url).await?)
 }
 
 async fn best(dl: &Downloader, project: &str, kind: Kind, inst: &Instance) -> Result<Option<Version>> {
@@ -189,7 +189,7 @@ async fn best(dl: &Downloader, project: &str, kind: Kind, inst: &Instance) -> Re
     if kind == Kind::Mod {
         url += &format!("&loaders={}", enc(&json!(loader_ids(inst.loader))));
     }
-    let list: Vec<Version> = parse("версії мода", &dl.get_bytes(&url).await?)?;
+    let list: Vec<Version> = parse("the mod versions", &dl.get_bytes(&url).await?)?;
     Ok(list
         .iter()
         .find(|v| v.version_type == "release")
@@ -207,7 +207,7 @@ pub async fn plan(
 ) -> Result<Vec<Item>> {
     if kind == Kind::Mod && inst.loader.is_none() {
         return Err(Error::Other(
-            "Для модів профілю потрібен Fabric, Quilt, Forge або NeoForge.".into(),
+            "Profile mods need Fabric, Quilt, Forge or NeoForge.".into(),
         ));
     }
     let mut seen = HashSet::new();
@@ -219,7 +219,7 @@ pub async fn plan(
         }
         let pinned = match &version {
             Some(v) => Some(parse::<Version>(
-                "версію мода",
+                "the mod version",
                 &dl.get_bytes(&format!("{API}/version/{v}")).await?,
             )?),
             None => None,
@@ -228,14 +228,16 @@ pub async fn plan(
             Some(v) => v,
             None => best(dl, &id, kind, inst).await?.ok_or_else(|| {
                 Error::Other(format!(
-                    "Немає збірки «{id}» для {} {}.",
+                    "There is no build of “{id}” for {} {}.",
                     inst.loader.map_or("", |l| l.id()),
                     inst.version_id
                 ))
             })?,
         };
         seen.insert(v.project_id.clone());
-        let f = v.file().ok_or_else(|| Error::Other("У версії немає файлу.".into()))?;
+        let f = v
+            .file()
+            .ok_or_else(|| Error::Other("This version has no file.".into()))?;
         single_name(&f.filename)?;
         let sha1 = f.hashes.get("sha1").cloned().ok_or(Error::Checksum {
             file: f.filename.clone(),
@@ -280,7 +282,7 @@ async fn titles(dl: &Downloader, items: &mut [Item]) -> Result<()> {
             continue;
         }
         let list: Vec<Value> = parse(
-            "назви модів",
+            "the mod names",
             &dl.get_bytes(&format!("{API}/projects?ids={}", enc(&json!(ids))))
                 .await?,
         )?;
@@ -300,7 +302,7 @@ pub async fn icons(dl: &Downloader, ids: &[String]) -> Result<Vec<(String, Strin
     let mut out = Vec::new();
     for chunk in ids.chunks(100) {
         let url = format!("{API}/projects?ids={}", enc(&json!(chunk)));
-        let list: Vec<Value> = parse("іконки модів", &dl.get_bytes(&url).await?)?;
+        let list: Vec<Value> = parse("the mod icons", &dl.get_bytes(&url).await?)?;
         out.extend(chunk.iter().map(|id| {
             let p = list.iter().find(|p| p["id"] == id.as_str());
             (
@@ -325,7 +327,7 @@ pub async fn fetch(dl: &Downloader, game_dir: &Path, items: &[Item], progress: &
             })
         })
         .collect::<Result<_>>()?;
-    dl.ensure("Моди", tasks, Check::Full, progress).await
+    dl.ensure("Mods", tasks, Check::Full, progress).await
 }
 
 pub async fn updates(dl: &Downloader, inst: &Instance, entries: &[Entry]) -> Result<Vec<Item>> {
@@ -347,7 +349,7 @@ pub async fn updates(dl: &Downloader, inst: &Instance, entries: &[Entry]) -> Res
             status,
         });
     }
-    let map: HashMap<String, Version> = parse("оновлення модів", &bytes)?;
+    let map: HashMap<String, Version> = parse("the mod updates", &bytes)?;
     Ok(entries
         .iter()
         .filter_map(|e| {
@@ -481,7 +483,7 @@ pub fn add_file(game_dir: &Path, path: &Path) -> Result<()> {
             Kind::Resourcepack
         }
     } else {
-        return Err(Error::Other("Підтримуються лише файли .jar і .zip.".into()));
+        return Err(Error::Other("Only .jar and .zip files are supported.".into()));
     };
     let to = game_dir.join(kind.dir());
     std::fs::create_dir_all(&to).map_err(Error::io(&to))?;
@@ -511,13 +513,13 @@ struct PackFile {
 
 pub async fn modpack_file(dl: &Downloader, project: &str) -> Result<Vec<u8>> {
     let list: Vec<Version> = parse(
-        "версії модпаку",
+        "the modpack versions",
         &dl.get_bytes(&format!("{API}/project/{project}/version")).await?,
     )?;
     let v = list.iter().find(|v| v.version_type == "release").or(list.first());
     let f = v
         .and_then(|v| v.file())
-        .ok_or_else(|| Error::Other("У модпаку немає файлів.".into()))?;
+        .ok_or_else(|| Error::Other("The modpack has no files.".into()))?;
     let bytes = dl.get_bytes(&f.url).await?;
     if Some(&crate::download::sha1_bytes(&bytes)) != f.hashes.get("sha1") {
         return Err(Error::Checksum {
@@ -533,19 +535,19 @@ pub async fn import_pack(
     bytes: Vec<u8>,
     progress: &OnProgress,
 ) -> Result<(Instance, Vec<Item>)> {
-    let bad = |_| Error::Archive("модпак".into());
+    let bad = |_| Error::Archive("modpack".into());
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(bad)?;
     let mut raw = Vec::new();
     zip.by_name("modrinth.index.json")
-        .map_err(|_| Error::Other("Це не модпак Modrinth (.mrpack).".into()))?
+        .map_err(|_| Error::Other("This is not a Modrinth modpack (.mrpack).".into()))?
         .read_to_end(&mut raw)
-        .map_err(|_| Error::Archive("модпак".into()))?;
-    let pack: Pack = parse("опис модпаку", &raw)?;
+        .map_err(|_| Error::Archive("modpack".into()))?;
+    let pack: Pack = parse("the modpack description", &raw)?;
     let mc = pack
         .dependencies
         .get("minecraft")
         .cloned()
-        .ok_or_else(|| Error::Other("У модпаку не вказано версію гри.".into()))?;
+        .ok_or_else(|| Error::Other("The modpack does not name a game version.".into()))?;
     let mut loader = None;
     for (key, l) in [
         ("fabric-loader", Loader::Fabric),
@@ -588,7 +590,7 @@ pub async fn import_pack(
                 .downloads
                 .iter()
                 .find(|u| HOSTS.iter().any(|h| u.starts_with(&format!("https://{h}/"))))
-                .ok_or_else(|| Error::Other(format!("Заборонене джерело файлу {}.", f.path)))?;
+                .ok_or_else(|| Error::Other(format!("Forbidden source for the file {}.", f.path)))?;
             let sha1 = f
                 .hashes
                 .get("sha1")
@@ -620,16 +622,16 @@ pub async fn import_pack(
                 });
             }
         }
-        dl.ensure("Модпак", tasks, Check::Full, progress).await?;
+        dl.ensure("Modpack", tasks, Check::Full, progress).await?;
         for prefix in ["overrides/", "client-overrides/"] {
             for i in 0..zip.len() {
-                let mut e = zip.by_index(i).map_err(|_| Error::Archive("модпак".into()))?;
+                let mut e = zip.by_index(i).map_err(|_| Error::Archive("modpack".into()))?;
                 let name = e.name().to_string();
                 let Some(rel) = name.strip_prefix(prefix).filter(|r| !r.is_empty() && !e.is_dir()) else {
                     continue;
                 };
                 let mut data = Vec::new();
-                e.read_to_end(&mut data).map_err(|_| Error::Archive("модпак".into()))?;
+                e.read_to_end(&mut data).map_err(|_| Error::Archive("modpack".into()))?;
                 crate::download::write_atomic(&safe_join(&dir, rel)?, &data)?;
             }
         }
@@ -684,7 +686,7 @@ pub async fn export_pack(
                 status,
             });
         }
-        known = parse("файли модів", &bytes)?;
+        known = parse("the mod files", &bytes)?;
     }
     let (mut files, mut linked) = (Vec::new(), HashSet::new());
     for e in entries.iter().filter(|e| e.enabled) {

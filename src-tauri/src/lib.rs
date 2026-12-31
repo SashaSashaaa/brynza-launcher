@@ -43,7 +43,7 @@ type CmdResult<T> = Result<T, String>;
 
 fn idle(app: &App) -> CmdResult<()> {
     if app.running.load(SeqCst) {
-        return Err("Спершу закрий гру.".into());
+        return Err("Close the game first.".into());
     }
     Ok(())
 }
@@ -150,7 +150,7 @@ async fn cancellable<T>(
     {
         let mut slot = task.lock().unwrap();
         if slot.is_some() {
-            return Err("Зачекай, поки завершиться поточне завантаження.".into());
+            return Err("Wait until the current download finishes.".into());
         }
         *slot = Some(tx);
     }
@@ -181,7 +181,7 @@ fn note(handle: &AppHandle, level: &str, text: String) {
 /// `true` — сервіс входу відповів; інакше гра піде офлайн під тим самим ніком.
 async fn account_session(app: &App, provider: Provider) -> Result<(auth::Session, bool), Error> {
     let profile = app.store.lock().unwrap().profile(provider)?;
-    let profile = profile.ok_or_else(|| Error::Auth("Спершу увійди в акаунт.".into()))?;
+    let profile = profile.ok_or_else(|| Error::Auth("Sign in to your account first.".into()))?;
     let key = format!("{}:{}", provider.key(), profile.uuid);
     let dl = &app.installer.downloader;
     let ready = if provider == Provider::Microsoft {
@@ -232,7 +232,7 @@ async fn ms_start(app: State<'_, App>) -> CmdResult<DeviceCode> {
 
 #[tauri::command]
 async fn ms_wait(app: State<'_, App>) -> CmdResult<Option<Profile>> {
-    let code = app.device.lock().unwrap().take().ok_or("Почни вхід ще раз.")?;
+    let code = app.device.lock().unwrap().take().ok_or("Start signing in again.")?;
     let ms = Microsoft::new(&app.installer.downloader).map_err(text)?;
     let Some((profile, tokens)) = cancellable(&app.task, ms.wait(&code)).await? else {
         return Ok(None);
@@ -313,7 +313,7 @@ async fn check_update(app: State<'_, App>) -> CmdResult<Option<String>> {
 #[tauri::command]
 async fn play(handle: AppHandle, app: State<'_, App>, instance_id: String) -> CmdResult<Outcome> {
     if app.running.load(SeqCst) {
-        return Err("Гра вже запущена.".into());
+        return Err("The game is already running.".into());
     }
     let settings = app.store.lock().unwrap().load().map_err(text)?;
     let mut profile = app.store.lock().unwrap().instance(&instance_id).map_err(text)?;
@@ -337,7 +337,8 @@ async fn play(handle: AppHandle, app: State<'_, App>, instance_id: String) -> Cm
                 note(
                     &handle,
                     "WARN",
-                    "Сервіс входу недоступний: гра запускається офлайн, без скіна й онлайн-серверів.".into(),
+                    "The sign-in service is unavailable: the game starts offline, without a skin or online servers."
+                        .into(),
                 );
                 session
             }
@@ -356,7 +357,7 @@ async fn play(handle: AppHandle, app: State<'_, App>, instance_id: String) -> Cm
         return Ok(Outcome::Cancelled);
     };
 
-    let args = launch::build_args(
+    let mut args = launch::build_args(
         &ready,
         &session,
         &game_dir,
@@ -364,6 +365,9 @@ async fn play(handle: AppHandle, app: State<'_, App>, instance_id: String) -> Cm
         profile.memory_mb.unwrap_or(settings.memory_mb),
         jar.as_ref(),
     );
+    if settings.fullscreen && launch::supports_fullscreen(&ready.detail) {
+        args.push("--fullscreen".into());
+    }
     if session.access_token == "0" {
         if let Some(id) = &settings.skin_id {
             let png = skins::file(&inst.paths, id).ok().and_then(|p| std::fs::read(p).ok());
@@ -375,7 +379,7 @@ async fn play(handle: AppHandle, app: State<'_, App>, instance_id: String) -> Cm
     profile.last_played = Some(brynza_core::instances::now());
     app.store.lock().unwrap().put_instance(&profile).map_err(text)?;
     if app.running.swap(true, SeqCst) {
-        return Err("Гра вже запущена.".into());
+        return Err("The game is already running.".into());
     }
     if launch::uses_rosetta(&ready, &inst.target) {
         let _ = handle.emit(
@@ -383,7 +387,7 @@ async fn play(handle: AppHandle, app: State<'_, App>, instance_id: String) -> Cm
             LogLine {
                 level: "INFO".into(),
                 source: "Brynza Launcher".into(),
-                text: format!("Версія {version_id} не має збірки для Apple Silicon, тому працює через Rosetta 2."),
+                text: format!("Version {version_id} has no Apple Silicon build, so it runs through Rosetta 2."),
             },
         );
     }
@@ -424,7 +428,7 @@ async fn play(handle: AppHandle, app: State<'_, App>, instance_id: String) -> Cm
 #[tauri::command]
 async fn verify(handle: AppHandle, app: State<'_, App>, instance_id: String) -> CmdResult<Outcome> {
     if app.running.load(SeqCst) {
-        return Err("Спершу закрий гру.".into());
+        return Err("Close the game first.".into());
     }
     let settings = app.store.lock().unwrap().load().map_err(text)?;
     let profile = app.store.lock().unwrap().instance(&instance_id).map_err(text)?;
@@ -478,7 +482,7 @@ fn open_site(handle: AppHandle, site: String) -> CmdResult<()> {
         "microsoft-code" => "https://www.microsoft.com/link",
         "releases" => "https://github.com/SashaSashaaa/brynza-launcher/releases/latest",
         "ely-skins" => "https://ely.by/skins",
-        _ => return Err("Невідоме посилання.".into()),
+        _ => return Err("Unknown link.".into()),
     };
     handle.opener().open_url(url, None::<&str>).map_err(|e| e.to_string())
 }

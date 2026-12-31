@@ -1,19 +1,21 @@
 import type { Progress, Version } from "./api";
+import { t, tx, locale } from "./i18n";
+import type { Key } from "./locales/uk";
 
 export function nicknameError(name: string): string | null {
   const n = name.trim();
-  if (n.length === 0) return "Введи нік, щоб почати гру";
-  if (!/^[A-Za-z0-9_]*$/.test(n)) return "Лише латинські літери, цифри та «_»";
-  if (n.length < 3) return "Щонайменше 3 символи";
-  if (n.length > 16) return "Щонайбільше 16 символів";
+  if (n.length === 0) return t("Enter a nickname to play");
+  if (!/^[A-Za-z0-9_]*$/.test(n)) return t("Only Latin letters, digits and “_”");
+  if (n.length < 3) return t("At least 3 characters");
+  if (n.length > 16) return t("At most 16 characters");
   return null;
 }
 
-const KINDS: Record<string, string> = {
-  release: "Реліз",
-  snapshot: "Снапшот",
-  old_beta: "Бета",
-  old_alpha: "Альфа",
+const KINDS: Record<string, Key> = {
+  release: "Release",
+  snapshot: "Snapshot",
+  old_beta: "Beta",
+  old_alpha: "Alpha",
 };
 /** Mojang позначає всі найдавніші збірки як old_alpha; епоху видно з назви. */
 export function kindLabel({ id, kind }: Pick<Version, "id" | "kind">): string {
@@ -22,7 +24,7 @@ export function kindLabel({ id, kind }: Pick<Version, "id" | "kind">): string {
     if (id.startsWith("rd-")) return "Pre-Classic";
     if (id.startsWith("c")) return "Classic";
   }
-  return KINDS[kind] ?? kind;
+  return kind in KINDS ? t(KINDS[kind]) : kind;
 }
 
 export function filterVersions(
@@ -38,9 +40,12 @@ export function filterVersions(
   });
 }
 
+const number = (n: number, digits: number) =>
+  new Intl.NumberFormat(locale(), { maximumFractionDigits: digits }).format(n);
+
 export function megabytes(bytes: number): string {
   const mb = bytes / 1024 / 1024;
-  return mb < 10 ? mb.toFixed(1).replace(".", ",") : String(Math.round(mb));
+  return number(mb, mb < 10 ? 1 : 0);
 }
 
 export function percent(p: Progress): number | null {
@@ -49,15 +54,15 @@ export function percent(p: Progress): number | null {
 }
 
 export function gigabytes(mb: number): string {
-  return `${(mb / 1024).toFixed(1).replace(".0", "").replace(".", ",")} ГБ`;
+  return t("{n} GB", { n: number(mb / 1024, 1) });
 }
 
 export const formatDate = (iso: string) =>
-  new Date(iso).toLocaleDateString("uk-UA", { day: "numeric", month: "long", year: "numeric" });
+  new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "long", year: "numeric" });
 
-export const errorText = (e: unknown) => (typeof e === "string" ? e : String(e));
+export const errorText = (e: unknown) => tx(e instanceof Error ? e.message : String(e));
 
 export const LOADERS = { fabric: "Fabric", quilt: "Quilt", forge: "Forge", neoforge: "NeoForge" } as const;
 export const formatTime = (sec: number) =>
-  new Date(sec * 1000).toLocaleString("uk-UA", { dateStyle: "medium", timeStyle: "short" });
-export const compact = (n: number) => new Intl.NumberFormat("uk-UA", { notation: "compact" }).format(n);
+  new Date(sec * 1000).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" });
+export const compact = (n: number) => new Intl.NumberFormat(locale(), { notation: "compact" }).format(n);

@@ -58,7 +58,7 @@ pub fn delete_instance(app: State<'_, App>, id: String) -> CmdResult<()> {
     idle(&app)?;
     let d = dir(&app, &id)?;
     if d.exists() {
-        trash::delete(&d).map_err(|e| format!("Не вдалося перемістити профіль у кошик: {e}"))?;
+        trash::delete(&d).map_err(|e| format!("Could not move the profile to the trash: {e}"))?;
     }
     app.store.lock().unwrap().delete_instance(&id).map_err(text)
 }
@@ -216,7 +216,7 @@ pub fn content_add(handle: AppHandle, app: State<'_, App>, id: String) -> CmdRes
     let files = handle
         .dialog()
         .file()
-        .add_filter("Моди й набори", &["jar", "zip"])
+        .add_filter("JAR, ZIP", &["jar", "zip"])
         .blocking_pick_files();
     for f in files.unwrap_or_default() {
         content::add_file(&dir(&app, &id)?, &f.into_path().map_err(|e| e.to_string())?).map_err(text)?;
@@ -241,7 +241,7 @@ pub async fn pack_import(
             let Some(f) = handle
                 .dialog()
                 .file()
-                .add_filter("Модпак", &["mrpack"])
+                .add_filter("Modrinth", &["mrpack"])
                 .blocking_pick_file()
             else {
                 return Ok(None);
@@ -273,7 +273,7 @@ pub async fn pack_export(handle: AppHandle, app: State<'_, App>, id: String) -> 
         .dialog()
         .file()
         .set_file_name(name)
-        .add_filter("Модпак", &["mrpack"])
+        .add_filter("Modrinth", &["mrpack"])
         .blocking_save_file()
     else {
         return Ok(false);
@@ -353,7 +353,7 @@ pub fn skin_save(
             &name,
             &tags,
             Some(slim),
-            "редактор",
+            "editor",
             &bytes,
         )
         .map_err(text)
@@ -375,7 +375,7 @@ pub fn skin_import(handle: AppHandle, app: State<'_, App>, folder: bool) -> CmdR
             .collect()
     } else {
         dialog
-            .add_filter("Скін", &["png"])
+            .add_filter("PNG", &["png"])
             .blocking_pick_files()
             .unwrap_or_default()
             .into_iter()
@@ -387,13 +387,13 @@ pub fn skin_import(handle: AppHandle, app: State<'_, App>, folder: bool) -> CmdR
         let name = f.file_stem().unwrap_or_default().to_string_lossy().into_owned();
         let size = std::fs::metadata(f).map_or(u64::MAX, |m| m.len());
         let saved = if size > 1024 * 1024 {
-            Err("Файл завеликий: скін має бути до 1 МБ.".to_string())
+            Err("The file is too large: a skin must be under 1 MB.".to_string())
         } else {
             let bytes = std::fs::read(f).map_err(|e| e.to_string())?;
             app.store
                 .lock()
                 .unwrap()
-                .put_skin(&app.installer.paths, None, &name, "", None, "файл", &bytes)
+                .put_skin(&app.installer.paths, None, &name, "", None, "file", &bytes)
                 .map_err(text)
         };
         match saved {
@@ -410,7 +410,7 @@ pub fn skin_import(handle: AppHandle, app: State<'_, App>, folder: bool) -> CmdR
 #[tauri::command]
 pub async fn skin_import_url(app: State<'_, App>, url: String) -> CmdResult<()> {
     if !url.starts_with("https://") {
-        return Err("Посилання має починатися з https://".into());
+        return Err("The link must start with https://".into());
     }
     let bytes = app
         .installer
@@ -484,7 +484,7 @@ pub fn skin_template(app: State<'_, App>, slim: bool) -> CmdResult<String> {
             }
         }
     }
-    Err("Стандартні скіни беруться з гри: спершу завантаж будь-яку версію від 1.8.".into())
+    Err("The default skins come from the game: download any version from 1.8 up first.".into())
 }
 
 /// Повертає пояснення, що сталося: для кожного входу шлях свій.
@@ -498,7 +498,7 @@ pub async fn skin_apply(handle: AppHandle, app: State<'_, App>, id: String, inst
             .into_iter()
             .find(|s| s.id == id);
         (
-            skin.ok_or("Скін не знайдено.")?,
+            skin.ok_or("Skin not found.")?,
             store.load().map_err(text)?,
             store.instance(&instance).map_err(text)?,
         )
@@ -507,26 +507,29 @@ pub async fn skin_apply(handle: AppHandle, app: State<'_, App>, id: String, inst
     match settings.provider {
         Provider::Microsoft => {
             crate::microsoft_skin(&app, png, skin.slim).await.map_err(text)?;
-            Ok("Скін застосовано до акаунта Microsoft.".into())
+            Ok("The skin was applied to your Microsoft account.".into())
         }
         Provider::Ely => {
             if skin_export(handle.clone(), app, id, skin.name)? {
                 crate::open_site(handle, "ely-skins".into())?;
-                Ok("ely.by приймає скіни лише через сайт: завантаж збережений файл там.".into())
+                Ok("ely.by accepts skins only through its site: upload the saved file there.".into())
             } else {
-                Ok("Скасовано.".into())
+                Ok("Cancelled.".into())
             }
         }
         Provider::Offline => {
             if inst.loader.is_none() {
-                return Err("Щоб побачити свій скін в одиночній грі, потрібен мод CustomSkinLoader. Вибери профіль із Fabric, Quilt, Forge або NeoForge.".into());
+                return Err("To see your skin in singleplayer you need the CustomSkinLoader mod. Choose a profile with Fabric, Quilt, Forge or NeoForge.".into());
             }
             if !skins::has_loader_mod(&entries(&app, &inst.id)?) {
                 install(&handle, &app, &inst, content::CUSTOM_SKIN_LOADER, Kind::Mod, false).await?;
             }
             settings.skin_id = Some(id);
             app.store.lock().unwrap().save(&settings).map_err(text)?;
-            Ok(format!("Скін з'явиться в профілі «{}» після запуску гри.", inst.name))
+            Ok(format!(
+                "The skin will appear in the profile “{}” after you start the game.",
+                inst.name
+            ))
         }
     }
 }

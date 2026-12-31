@@ -30,6 +30,7 @@ impl Provider {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
+    pub lang: String,
     pub provider: Provider,
     pub nickname: String,
     pub instance_id: Option<String>,
@@ -37,6 +38,7 @@ pub struct Settings {
     pub version_id: Option<String>,
     pub memory_mb: u32,
     pub java_path: Option<String>,
+    pub fullscreen: bool,
     pub show_snapshots: bool,
     pub show_old: bool,
     pub notice_accepted: bool,
@@ -45,6 +47,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
+            lang: "en".into(),
             provider: Provider::Offline,
             nickname: String::new(),
             instance_id: None,
@@ -52,6 +55,7 @@ impl Default for Settings {
             version_id: None,
             memory_mb: 2048,
             java_path: None,
+            fullscreen: false,
             show_snapshots: false,
             show_old: false,
             notice_accepted: false,
@@ -136,7 +140,7 @@ impl Store {
 
     fn put(&self, key: &str, value: &impl Serialize) -> Result<()> {
         let raw = serde_json::to_string(value).map_err(|source| Error::Parse {
-            what: "налаштування".into(),
+            what: "the settings".into(),
             source,
         })?;
         self.db.execute(

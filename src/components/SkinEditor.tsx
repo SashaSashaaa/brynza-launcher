@@ -1,16 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent } from "react";
 import { api, type Skin } from "../api";
 import { useApp } from "../ctx";
-import { faceAt, faces, flood, loadImage, mirror, skinCanvas, type Layer } from "../skin";
+import { faceAt, faces, flood, loadImage, mirror, skinCanvas, type Face, type Layer } from "../skin";
 import { Skin3D } from "./Skin3D";
 import { Confirm } from "./ui";
+import { t } from "../i18n";
+import type { Key } from "../locales/uk";
 
 type Tool = "pencil" | "eraser" | "fill" | "pick";
-const TOOLS: [Tool, string, string][] = [
-  ["pencil", "Олівець", "B"],
-  ["eraser", "Гумка", "E"],
-  ["fill", "Заливка", "G"],
-  ["pick", "Піпетка", "I"],
+const TOOLS: [Tool, Key, string][] = [
+  ["pencil", "Pencil", "B"],
+  ["eraser", "Eraser", "E"],
+  ["fill", "Fill", "G"],
+  ["pick", "Eyedropper", "I"],
 ];
 const PALETTE = [
   "#1b1a21",
@@ -58,7 +60,7 @@ export function SkinEditor({ skin, onClose }: { skin: Skin | null; onClose: (id?
   const [slim, setSlim] = useState(skin?.slim ?? false);
   const [name, setName] = useState(skin?.name ?? "");
   const [tags, setTags] = useState(skin?.tags ?? "");
-  const [hover, setHover] = useState("");
+  const [hover, setHover] = useState<Face["part"] | "">("");
   const list = useMemo(() => faces(slim), [slim]);
   const bump = () => setTick((t) => t + 1);
 
@@ -204,32 +206,32 @@ export function SkinEditor({ skin, onClose }: { skin: Skin | null; onClose: (id?
   return (
     <>
       <header className="head">
-        <h1>Редактор</h1>
+        <h1>{t("Editor")}</h1>
         <input
-          aria-label="Назва скіна"
-          placeholder="Назва"
+          aria-label={t("Skin name")}
+          placeholder={t("Name")}
           value={name}
           maxLength={60}
           onChange={(e) => setName(e.target.value)}
         />
         <input
-          aria-label="Теги"
-          placeholder="Теги"
+          aria-label={t("Tags")}
+          placeholder={t("Tags")}
           value={tags}
           maxLength={100}
           onChange={(e) => setTags(e.target.value)}
         />
         {undo.current.length ? (
-          <Confirm ask="Без збереження?" onYes={() => onClose()}>
-            Закрити
+          <Confirm ask={t("Without saving?")} onYes={() => onClose()}>
+            {t("Close")}
           </Confirm>
         ) : (
           <button className="ghost" onClick={() => onClose()}>
-            Закрити
+            {t("Close")}
           </button>
         )}
         <button className="block small" onClick={save}>
-          Зберегти
+          {t("Save")}
         </button>
       </header>
       <div className="row bar">
@@ -238,27 +240,27 @@ export function SkinEditor({ skin, onClose }: { skin: Skin | null; onClose: (id?
             key={id}
             className="ghost"
             aria-pressed={tool === id}
-            title={`Клавіша ${k}`}
+            title={t("Key {key}", { key: k })}
             onClick={() => setTool(id)}
           >
-            {label}
+            {t(label)}
           </button>
         ))}
         <button className="ghost" disabled={!undo.current.length} onClick={() => step(undo, redo)}>
-          Назад
+          {t("Undo")}
         </button>
         <button className="ghost" disabled={!redo.current.length} onClick={() => step(redo, undo)}>
-          Вперед
+          {t("Redo")}
         </button>
         <label className="check">
           <input type="checkbox" checked={sym} onChange={(e) => setSym(e.target.checked)} />
-          Дзеркало
+          {t("Mirror")}
         </label>
         <label className="check">
-          Масштаб
+          {t("Zoom")}
           <input type="range" min={5} max={24} value={zoom} onChange={(e) => setZoom(Number(e.target.value))} />
         </label>
-        <span className="note">{hover}</span>
+        <span className="note">{hover && t(hover)}</span>
       </div>
       <div className="split editor">
         <div className="board">
@@ -268,7 +270,7 @@ export function SkinEditor({ skin, onClose }: { skin: Skin | null; onClose: (id?
             onPointerMove={move}
             onPointerUp={() => (last.current = null)}
             onPointerCancel={() => (last.current = null)}
-            aria-label="Полотно скіна 64 на 64"
+            aria-label={t("Skin canvas, 64 by 64")}
           />
         </div>
         <aside>
@@ -278,7 +280,7 @@ export function SkinEditor({ skin, onClose }: { skin: Skin | null; onClose: (id?
               <button
                 key={c}
                 style={{ background: c }}
-                aria-label={`Колір ${c}`}
+                aria-label={t("Color {color}", { color: c })}
                 aria-pressed={c === color}
                 onClick={() => {
                   setColor(c);
@@ -288,19 +290,19 @@ export function SkinEditor({ skin, onClose }: { skin: Skin | null; onClose: (id?
             ))}
           </div>
           <label className="check">
-            Свій колір
+            {t("Custom color")}
             <input type="color" value={color} onChange={(e) => setColor(e.target.value)} />
           </label>
-          <select aria-label="Шар" value={layer} onChange={(e) => setLayer(e.target.value as Layer)}>
-            <option value="base">Шар: тіло</option>
-            <option value="overlay">Шар: одяг і волосся</option>
+          <select aria-label={t("Layer")} value={layer} onChange={(e) => setLayer(e.target.value as Layer)}>
+            <option value="base">{t("Layer: body")}</option>
+            <option value="overlay">{t("Layer: clothes and hair")}</option>
           </select>
           <label className="check">
             <input type="checkbox" checked={both} onChange={(e) => setBoth(e.target.checked)} />
-            Показувати інший шар
+            {t("Show the other layer")}
           </label>
           <select
-            aria-label="Модель"
+            aria-label={t("Model")}
             value={slim ? "slim" : "classic"}
             onChange={(e) => setSlim(e.target.value === "slim")}
           >
@@ -309,7 +311,7 @@ export function SkinEditor({ skin, onClose }: { skin: Skin | null; onClose: (id?
           </select>
           <div className="row">
             <button className="ghost" onClick={blank}>
-              Порожній
+              {t("Blank")}
             </button>
             <button className="ghost" onClick={() => template(false)}>
               Steve

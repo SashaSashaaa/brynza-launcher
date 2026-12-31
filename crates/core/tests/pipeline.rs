@@ -402,5 +402,5 @@ async fn ely_adds_agent_and_hides_token() {
     let GameEvent::Log(l) = rx.recv().await.unwrap() else {
         panic!()
     };
-    assert_eq!(l.text, "(Session ID is token:<приховано>:x)");
+    assert_eq!(l.text, "(Session ID is token:<hidden>:x)");
 }

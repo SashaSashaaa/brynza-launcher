@@ -5,49 +5,49 @@ pub type Result<T> = std::result::Result<T, Error>;
 /// Тексти показуються користувачеві, тому пояснюють, що сталося і що робити.
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
-    #[error("Немає зв'язку з {host}. Перевір інтернет і спробуй ще раз.")]
+    #[error("No connection to {host}. Check your internet and try again.")]
     Network { host: String },
-    #[error("Сервер {host} відповів помилкою {status}. Спробуй пізніше.")]
+    #[error("{host} replied with error {status}. Try again later.")]
     Http { host: String, status: u16 },
-    #[error("Файл «{file}» завантажився пошкодженим (хеш не збігається). Спробуй ще раз.")]
+    #[error("The file “{file}” was damaged during download (its hash does not match). Try again.")]
     Checksum { file: String },
     #[error(
-        "Немає зв'язку з {host}, а версію {version} завантажено не повністю. Перевір інтернет і запусти її ще раз."
+        "No connection to {host}, and version {version} is not fully downloaded. Check your internet and start it again."
     )]
     NotInstalled { version: String, host: String },
-    #[error("Версії {0} немає у списку Mojang.")]
+    #[error("Version {0} is not in Mojang's list.")]
     UnknownVersion(String),
-    #[error("Нік має містити від 3 до 16 символів: латинські літери, цифри або «_».")]
+    #[error("A nickname must have 3 to 16 characters: Latin letters, digits or “_”.")]
     InvalidNickname,
-    #[error("Небезпечний шлях у даних завантаження: {0}")]
+    #[error("Unsafe path in the download data: {0}")]
     UnsafePath(String),
-    #[error("Не вдалося прочитати {what}: {source}")]
+    #[error("Could not read {what}: {source}")]
     Parse { what: String, source: serde_json::Error },
-    #[error("Для цієї системи Mojang не надає Java ({component}). Вкажи шлях до Java {major} у налаштуваннях.")]
+    #[error("Mojang provides no Java for this system ({component}). Set the path to Java {major} in the settings.")]
     NoJavaRuntime { component: String, major: u32 },
-    #[error("Не вдалося запустити Java за шляхом «{path}»: {reason}")]
+    #[error("Could not start Java at “{path}”: {reason}")]
     JavaBroken { path: String, reason: String },
-    #[error("Вказана Java має версію {found}, а для цієї версії гри потрібна Java {need}. Зміни шлях або очисть поле, щоб лаунчер підібрав Java сам.")]
+    #[error("The chosen Java is version {found}, but this game version needs Java {need}. Change the path or clear the field so the launcher picks Java itself.")]
     JavaVersion { found: u32, need: u32 },
-    #[error("Вказана Java має архітектуру {found}, а для цієї версії гри потрібна {need}. Очисть поле, щоб лаунчер підібрав Java сам.")]
+    #[error("The chosen Java is built for {found}, but this game version needs {need}. Clear the field so the launcher picks Java itself.")]
     JavaArch { found: String, need: String },
-    #[error("Ця версія гри потребує Rosetta 2. Встанови її командою: softwareupdate --install-rosetta")]
+    #[error("This game version needs Rosetta 2. Install it with: softwareupdate --install-rosetta")]
     RosettaMissing,
-    #[error("Помилка доступу до «{path}»: {source}")]
+    #[error("Could not access “{path}”: {source}")]
     Io { path: PathBuf, source: std::io::Error },
-    #[error("Пошкоджений архів «{0}». Запусти перевірку файлів.")]
+    #[error("The archive “{0}” is damaged. Run the file check.")]
     Archive(String),
-    #[error("Помилка бази налаштувань: {0}")]
+    #[error("Settings database error: {0}")]
     Database(#[from] rusqlite::Error),
     #[error("{0}")]
     Auth(String),
-    #[error("Неправильний логін або пароль ely.by.")]
+    #[error("Wrong ely.by login or password.")]
     BadCredentials,
-    #[error("Потрібен код двофакторного захисту.")]
+    #[error("A two-factor code is required.")]
     TwoFactorRequired,
-    #[error("Сесія ely.by закінчилася. Увійди ще раз.")]
+    #[error("Your ely.by session has expired. Sign in again.")]
     SessionExpired,
-    #[error("Системне сховище паролів недоступне: {0}")]
+    #[error("The system password store is unavailable: {0}")]
     Secrets(String),
     #[error("{0}")]
     Other(String),

@@ -23,7 +23,7 @@ pub struct Agent {
 impl Agent {
     pub async fn prepare(paths: &Paths, dl: &Downloader) -> Result<Agent> {
         let metadata = dl.get_bytes(ELY_API).await?;
-        parse::<serde_json::Value>("дані ely.by", &metadata)?;
+        parse::<serde_json::Value>("the ely.by data", &metadata)?;
         Ok(Agent {
             jar: ensure(paths, dl, RELEASE_URL).await?,
             metadata,
@@ -83,15 +83,14 @@ fn local(dir: &Path) -> Option<(PathBuf, Current)> {
 }
 
 async fn update(dir: &Path, dl: &Downloader, release_url: &str) -> Result<PathBuf> {
-    let release: Release = parse("опис authlib-injector", &dl.get_bytes(release_url).await?)?;
+    let release: Release = parse("the authlib-injector description", &dl.get_bytes(release_url).await?)?;
     let found = release.assets.iter().find_map(|a| {
         let ours = a.name.starts_with("authlib-injector") && a.name.ends_with(".jar");
         let sha = a.digest.as_deref()?.strip_prefix("sha256:")?;
         ours.then_some((a, sha.to_ascii_lowercase()))
     });
     // Без контрольної суми файл не беремо: він виконується всередині гри.
-    let (asset, sha) =
-        found.ok_or_else(|| Error::Other("У випуску authlib-injector немає перевіреного JAR.".into()))?;
+    let (asset, sha) = found.ok_or_else(|| Error::Other("The authlib-injector release has no verified JAR.".into()))?;
     single_name(&asset.name)?;
     let path = dir.join(&asset.name);
     let have = std::fs::read(&path).is_ok_and(|b| sha256(&b) == sha);

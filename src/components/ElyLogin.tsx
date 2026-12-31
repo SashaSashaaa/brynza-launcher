@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api, type Profile } from "../api";
 import { errorText } from "../lib";
+import { t } from "../i18n";
 
 export function ElyLogin({ onLogin }: { onLogin: (p: Profile) => void }) {
   const [login, setLogin] = useState("");
@@ -27,7 +28,7 @@ export function ElyLogin({ onLogin }: { onLogin: (p: Profile) => void }) {
   return (
     <form className="launch login" onSubmit={(e) => void submit(e)}>
       <div className="field">
-        <label htmlFor="ely-login">Нік або пошта</label>
+        <label htmlFor="ely-login">{t("Nickname or email")}</label>
         <input
           id="ely-login"
           value={login}
@@ -40,16 +41,16 @@ export function ElyLogin({ onLogin }: { onLogin: (p: Profile) => void }) {
         <span className={error ? "note bad" : "note"} role={error ? "alert" : undefined}>
           {error ??
             (code === null
-              ? "Пароль іде лише на ely.by і ніде не зберігається."
-              : "Введи код із застосунку двофакторного захисту.")}{" "}
+              ? t("Your password goes only to ely.by and is never stored.")
+              : t("Enter the code from your two-factor app."))}{" "}
           <button type="button" className="link" onClick={() => void api.openSite("ely-register")}>
-            Створити акаунт
+            {t("Create account")}
           </button>
         </span>
       </div>
       {code === null ? (
         <div className="field">
-          <label htmlFor="ely-pass">Пароль</label>
+          <label htmlFor="ely-pass">{t("Password")}</label>
           <input
             id="ely-pass"
             type="password"
@@ -61,7 +62,7 @@ export function ElyLogin({ onLogin }: { onLogin: (p: Profile) => void }) {
         </div>
       ) : (
         <div className="field">
-          <label htmlFor="ely-code">Код</label>
+          <label htmlFor="ely-code">{t("Code")}</label>
           <input
             id="ely-code"
             value={code}
@@ -74,7 +75,7 @@ export function ElyLogin({ onLogin }: { onLogin: (p: Profile) => void }) {
         </div>
       )}
       <button className="block" disabled={busy}>
-        {busy ? "Входжу…" : "Увійти"}
+        {busy ? t("Signing in…") : t("Sign in")}
       </button>
     </form>
   );

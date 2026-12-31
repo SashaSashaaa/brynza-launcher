@@ -44,7 +44,7 @@ Windows і Linux: спершу [залежності Tauri](https://v2.tauri.app
 
 - `crates/core` — логіка без інтерфейсу: `versions` (маніфести, правила), `download` (SHA-1, повтори), `install`, `java`, `launch`, `logs`, `auth`, `ely`, `injector`, `microsoft`, `instances`, `loaders`, `content` (Modrinth), `skins`, `worlds`, `diagnostics`, `settings` (SQLite).
 - `src-tauri` — вікно й команди для інтерфейсу.
-- `src` — інтерфейс на React.
+- `src` — інтерфейс на React. Мови: `src/locales/*.ts`; ключ — англійський текст, ядро теж пише англійською, а `tx` в `i18n.ts` перекладає. Нова мова: словник, рядок у `LANGS` і прапор у `Language.tsx`.
 
 ## Перевірки
 

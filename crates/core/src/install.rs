@@ -50,7 +50,7 @@ impl Installer {
         let cache = self.paths.manifest_cache();
         match self.downloader.get_bytes(&self.manifest_url).await {
             Ok(bytes) => {
-                let manifest = parse("список версій", &bytes)?;
+                let manifest = parse("the version list", &bytes)?;
                 write_atomic(&cache, &bytes)?;
                 Ok((manifest, false))
             }
@@ -107,7 +107,7 @@ impl Installer {
                 total_bytes: 0,
             })
         };
-        say("Перевіряю файли");
+        say("Checking files");
         let mut detail = self.detail(id).await?;
         let prepared = match loader {
             Some((l, v)) => {
@@ -162,10 +162,10 @@ impl Installer {
             .join(format!("{}.json", detail.asset_index.id));
         game.push(task(&detail.asset_index.file, index_path.clone()));
         let dl = &self.downloader;
-        dl.ensure("Гра та бібліотеки", game, check, progress).await?;
+        dl.ensure("Game and libraries", game, check, progress).await?;
 
         let index_bytes = std::fs::read(&index_path).map_err(Error::io(&index_path))?;
-        let index: AssetIndex = parse("список ресурсів", &index_bytes)?;
+        let index: AssetIndex = parse("the resource list", &index_bytes)?;
         let mut objects = Vec::with_capacity(index.objects.len());
         for obj in index.objects.values() {
             let rel = object_path(&obj.hash)?;
@@ -177,7 +177,7 @@ impl Installer {
                 executable: false,
             });
         }
-        dl.ensure("Звуки й ресурси", objects, check, progress).await?;
+        dl.ensure("Sounds and resources", objects, check, progress).await?;
 
         let java = java::ensure(
             &self.paths,
@@ -194,7 +194,7 @@ impl Installer {
         if let Some(p) = &prepared {
             p.process(&self.paths, &java, id, &jar, &target, progress).await?;
         }
-        say("Готую запуск");
+        say("Preparing to launch");
         let natives = self.paths.natives(id, target.arch.label())?;
         std::fs::create_dir_all(&natives).map_err(Error::io(&natives))?;
         let mut legacy_assets = assets_root.join("virtual/legacy");
@@ -255,7 +255,7 @@ impl Installer {
                 Err(err) => return Err(err),
             },
         };
-        parse(&format!("опис версії {id}"), &bytes)
+        parse(&format!("the description of version {id}"), &bytes)
     }
 
     async fn fetch_detail(&self, entry: &ManifestEntry) -> Result<Vec<u8>> {

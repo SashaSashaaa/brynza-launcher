@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { api, type World } from "../api";
 import { useApp } from "../ctx";
 import { formatTime, megabytes } from "../lib";
-import { Confirm, InstancePicker } from "./ui";
+import { Act, InstancePicker } from "./ui";
+import { t } from "../i18n";
 
 export function Worlds() {
   const { inst, phase, act } = useApp();
@@ -12,7 +13,7 @@ export function Worlds() {
     if (id) setWorlds(await api.worlds(id));
   }, [id]);
   useEffect(() => void act(load), [load]);
-  if (!id) return <p className="empty">Спершу створи профіль.</p>;
+  if (!id) return <p className="empty">{t("Create a profile first.")}</p>;
   const run = (job: () => Promise<unknown>, done: string) =>
     void act(async () => {
       await job();
@@ -22,52 +23,53 @@ export function Worlds() {
   return (
     <>
       <header className="head">
-        <h1>Світи</h1>
+        <h1>{t("Worlds")}</h1>
         <InstancePicker />
       </header>
-      {busy && <p className="hint-line">Закрий гру, щоб копіювати або відновлювати світи.</p>}
-      {worlds?.length === 0 && <p className="empty">У цьому профілі ще немає світів.</p>}
+      {busy && <p className="hint-line">{t("Close the game to copy or restore worlds.")}</p>}
+      {worlds?.length === 0 && <p className="empty">{t("This profile has no worlds yet.")}</p>}
       <ul className="rows">
         {worlds?.map((w) => (
           <li key={w.name} className="world">
             <div className="grow">
               <strong>{w.name}</strong>
               <span>
-                {w.exists ? `${formatTime(w.modified)} · ${megabytes(w.size)} МБ` : "Світ видалено, але копії лишилися"}
+                {w.exists
+                  ? `${formatTime(w.modified)} · ${t("{n} MB", { n: megabytes(w.size) })}`
+                  : t("The world was deleted, but its backups remain")}
               </span>
             </div>
-            <button
-              className="ghost"
+            <Act
+              icon="save"
+              label={t("Create backup")}
               disabled={busy || !w.exists}
-              onClick={() => run(() => api.backup(id, w.name), "Копію світу створено.")}
-            >
-              Створити копію
-            </button>
+              onClick={() => run(() => api.backup(id, w.name), t("World backup created."))}
+            />
             {w.backups.length > 0 && (
               <ul>
                 {w.backups.map((b) => (
                   <li key={b.file}>
                     <span className="grow">
-                      {formatTime(b.created)} · {megabytes(b.size)} МБ
+                      {formatTime(b.created)} · {t("{n} MB", { n: megabytes(b.size) })}
                     </span>
-                    <Confirm
-                      ask="Замінити світ?"
+                    <Act
+                      icon="retry"
+                      label={t("Restore")}
+                      ask={t("Replace the world?")}
                       disabled={busy}
-                      onYes={() =>
+                      onClick={() =>
                         run(
                           () => api.restore(id, w.name, b.file),
-                          "Світ відновлено. Попередній стан теж збережено як копію.",
+                          t("World restored. The previous state was saved as a backup too."),
                         )
                       }
-                    >
-                      Відновити
-                    </Confirm>
-                    <Confirm
-                      ask="Точно видалити?"
-                      onYes={() => run(() => api.forgetBackup(id, w.name, b.file), "Копію видалено.")}
-                    >
-                      Видалити
-                    </Confirm>
+                    />
+                    <Act
+                      icon="trash"
+                      label={t("Delete")}
+                      ask={t("Really delete?")}
+                      onClick={() => run(() => api.forgetBackup(id, w.name, b.file), t("Backup deleted."))}
+                    />
                   </li>
                 ))}
               </ul>

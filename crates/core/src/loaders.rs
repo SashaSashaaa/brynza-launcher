@@ -75,14 +75,14 @@ pub async fn versions(dl: &Downloader, loader: Loader, mc: &str) -> Result<Vec<S
                 Err(Error::Http { status: 400 | 404, .. }) => return Ok(vec![]),
                 r => r?,
             };
-            let list: Vec<Value> = parse("версії завантажувача", &bytes)?;
+            let list: Vec<Value> = parse("the loader versions", &bytes)?;
             list.iter()
                 .filter_map(|v| v["loader"]["version"].as_str().map(String::from))
                 .collect()
         }
         Loader::Forge => {
             let url = "https://files.minecraftforge.net/net/minecraftforge/forge/maven-metadata.json";
-            let all: HashMap<String, Vec<String>> = parse("версії Forge", &dl.get_bytes(url).await?)?;
+            let all: HashMap<String, Vec<String>> = parse("the Forge versions", &dl.get_bytes(url).await?)?;
             if numbers(mc) < vec![1, 6] {
                 return Ok(vec![]);
             }
@@ -176,7 +176,7 @@ pub async fn prepare(paths: &Paths, dl: &Downloader, loader: Loader, mc: &str, v
                 extract_maven(jar, &paths.libraries())?;
             }
             return Ok(Prepared {
-                overlay: parse("опис завантажувача", &bytes)?,
+                overlay: parse("the loader description", &bytes)?,
                 dir,
                 installer,
             });
@@ -196,7 +196,7 @@ pub async fn prepare(paths: &Paths, dl: &Downloader, loader: Loader, mc: &str, v
         }
         write_atomic(jar, &bytes)?;
         extract_maven(jar, &paths.libraries())?;
-        let profile: Value = parse("опис Forge", &read_entry(jar, "install_profile.json")?)?;
+        let profile: Value = parse("the Forge description", &read_entry(jar, "install_profile.json")?)?;
         if let Some(info) = profile.get("versionInfo") {
             let inst = &profile["install"];
             let (from, to) = (
@@ -216,11 +216,11 @@ pub async fn prepare(paths: &Paths, dl: &Downloader, loader: Loader, mc: &str, v
             info
         } else {
             let name = profile["json"].as_str().unwrap_or("/version.json");
-            parse("опис Forge", &read_entry(jar, name.trim_start_matches('/'))?)?
+            parse("the Forge description", &read_entry(jar, name.trim_start_matches('/'))?)?
         }
     } else {
         let url = format!("{}/{mc}/{version}/profile/json", loader.meta());
-        parse("опис завантажувача", &dl.get_bytes(&url).await?)?
+        parse("the loader description", &dl.get_bytes(&url).await?)?
     };
     let libs = raw["libraries"].as_array().cloned().unwrap_or_default();
     let libs: Vec<Value> = stream::iter(libs)
@@ -230,7 +230,7 @@ pub async fn prepare(paths: &Paths, dl: &Downloader, loader: Loader, mc: &str, v
         .await?;
     raw["libraries"] = libs.into();
     let bytes = raw.to_string().into_bytes();
-    let overlay = parse("опис завантажувача", &bytes)?;
+    let overlay = parse("the loader description", &bytes)?;
     write_atomic(&file, &bytes)?;
     Ok(Prepared {
         overlay,
@@ -339,12 +339,12 @@ impl Prepared {
         else {
             return Ok(vec![]);
         };
-        let p: Value = parse("опис Forge", &read_entry(jar, "install_profile.json")?)?;
+        let p: Value = parse("the Forge description", &read_entry(jar, "install_profile.json")?)?;
         if p.get("versionInfo").is_some() {
             return Ok(vec![]);
         }
         serde_json::from_value(p["libraries"].clone()).map_err(|source| Error::Parse {
-            what: "опис Forge".into(),
+            what: "the Forge description".into(),
             source,
         })
     }
@@ -362,10 +362,10 @@ impl Prepared {
         let Some(installer) = self.installer.as_ref().filter(|_| !marker.is_file()) else {
             return Ok(());
         };
-        let p: Value = parse("опис Forge", &read_entry(installer, "install_profile.json")?)?;
+        let p: Value = parse("the Forge description", &read_entry(installer, "install_profile.json")?)?;
         let steps: Vec<Processor> = match p.get("processors") {
             Some(v) => serde_json::from_value(v.clone()).map_err(|source| Error::Parse {
-                what: "опис Forge".into(),
+                what: "the Forge description".into(),
                 source,
             })?,
             None => vec![],
@@ -412,7 +412,7 @@ impl Prepared {
         let total = steps.len() as u64;
         for (i, step) in steps.iter().enumerate() {
             progress(Progress {
-                stage: "Готую завантажувач модів".into(),
+                stage: "Preparing the mod loader".into(),
                 done_files: i as u64,
                 total_files: total,
                 done_bytes: i as u64,
@@ -463,7 +463,7 @@ impl Prepared {
                 .into_owned();
                 let tail: Vec<&str> = text.lines().rev().take(6).collect();
                 return Err(Error::Other(format!(
-                    "Не вдалося встановити завантажувач модів: {}",
+                    "Could not install the mod loader: {}",
                     tail.into_iter().rev().collect::<Vec<_>>().join("\n")
                 )));
             }

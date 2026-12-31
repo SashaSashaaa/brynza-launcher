@@ -16,7 +16,7 @@ impl std::fmt::Debug for Session {
         f.debug_struct("Session")
             .field("name", &self.name)
             .field("uuid", &self.uuid)
-            .field("access_token", &"<приховано>")
+            .field("access_token", &"<hidden>")
             .finish()
     }
 }

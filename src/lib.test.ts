@@ -24,7 +24,7 @@ describe("список версій", () => {
 it("розрізняє найдавніші епохи", () => {
   const label = (id: string) => kindLabel({ id, kind: "old_alpha" });
   expect(["a1.2.6", "inf-20100618", "c0.30_01c", "rd-132211"].map(label)).toEqual([
-    "Альфа",
+    "Alpha",
     "Infdev",
     "Classic",
     "Pre-Classic",
@@ -32,9 +32,9 @@ it("розрізняє найдавніші епохи", () => {
 });
 
 it("форматує числа", () => {
-  expect(megabytes(1.5 * 1024 * 1024)).toBe("1,5");
-  expect(gigabytes(2048)).toBe("2 ГБ");
-  expect(gigabytes(2560)).toBe("2,5 ГБ");
+  expect(megabytes(1.5 * 1024 * 1024)).toBe("1.5");
+  expect(gigabytes(2048)).toBe("2 GB");
+  expect(gigabytes(2560)).toBe("2.5 GB");
   const p = { stage: "", doneFiles: 0, totalFiles: 0, doneBytes: 0, totalBytes: 0 };
   expect(percent(p)).toBeNull();
   expect(percent({ ...p, doneBytes: 1, totalBytes: 3 })).toBe(33);

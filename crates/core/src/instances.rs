@@ -59,12 +59,12 @@ impl Store {
         self.db
             .query_row(&sql, [id], row)
             .optional()?
-            .ok_or_else(|| Error::Other("Профіль не знайдено.".into()))
+            .ok_or_else(|| Error::Other("Profile not found.".into()))
     }
 
     pub fn put_instance(&self, i: &Instance) -> Result<()> {
         if i.name.trim().is_empty() {
-            return Err(Error::Other("Введи назву профілю.".into()));
+            return Err(Error::Other("Enter a profile name.".into()));
         }
         self.db.execute(
             "INSERT INTO instances (id, name, version_id, loader, loader_version, memory_mb, last_played)
@@ -93,7 +93,7 @@ impl Store {
     pub fn copy_instance(&self, paths: &Paths, id: &str) -> Result<Instance> {
         let mut copy = self.instance(id)?;
         copy.id = new_id();
-        copy.name = format!("{} (копія)", copy.name);
+        copy.name = format!("{} (2)", copy.name);
         copy.last_played = None;
         let from = paths.instance(id)?;
         if from.is_dir() {
