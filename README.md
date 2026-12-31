@@ -5,21 +5,59 @@
 Неофіційний лаунчер Minecraft: Java Edition на Tauri 2 (Rust + React). Не пов'язаний із Mojang і Microsoft.
 Назву можна змінити в `src-tauri/tauri.conf.json`, `crates/core/src/lib.rs` та інтерфейсі.
 
-**Завантажити:** [остання версія для macOS, Windows і Linux](https://github.com/SashaSashaaa/brynza-launcher/releases/latest).
+## Встановлення
 
-## Запуск на macOS
+Завантаж файл для своєї системи з [останнього релізу](https://github.com/SashaSashaaa/brynza-launcher/releases/latest), розділ **Assets**. Java окремо ставити не треба: лаунчер завантажить потрібну сам.
+Це тестова версія; на справжніх комп'ютерах із Windows і Linux її ще не перевіряли.
+
+### Windows (64-біт)
+
+1. Завантаж і запусти файл `…_x64-setup.exe` (або `.msi`).
+2. Платного підпису немає, тож SmartScreen може показати синє вікно: «Докладніше» → «Усе одно виконати».
+
+### macOS (Intel і Apple Silicon)
+
+1. Відкрий `…_universal.dmg` і перетягни Brynza Launcher у «Програми».
+2. Якщо macOS блокує перший запуск: «Системні параметри» → «Приватність і безпека» → «Все одно відкрити».
+3. На Apple Silicon версії гри до 1.19 потребують Rosetta 2: `softwareupdate --install-rosetta`.
+
+### Linux (x86-64)
+
+Збірка робиться на Ubuntu 22.04, тож у старіших дистрибутивах може не запуститися.
+
+Ubuntu, Debian, Mint — пакет `.deb`:
 
 ```sh
-xcode-select --install                                  # один раз
-curl --proto '=https' -sSf https://sh.rustup.rs | sh    # Rust, якщо ще немає
-# Node.js 22+: https://nodejs.org
-npm install
-npm run tauri dev      # режим розробки
-npm run tauri build    # .app і .dmg у target/release/bundle
+sudo apt install ./Brynza.Launcher_*_amd64.deb
 ```
 
-На Apple Silicon версії гри до 1.19 працюють через Rosetta 2: `softwareupdate --install-rosetta`.
-Windows і Linux: спершу [залежності Tauri](https://v2.tauri.app/start/prerequisites/), далі ті самі команди `npm`.
+Інші дистрибутиви — `.AppImage`:
+
+```sh
+chmod +x Brynza.Launcher_*_amd64.AppImage
+./Brynza.Launcher_*_amd64.AppImage
+```
+
+Якщо AppImage скаржиться на FUSE, встанови `libfuse2` (в Ubuntu 24.04 — `libfuse2t64`) або додай `--appimage-extract-and-run`.
+Токени входу зберігаються в системному сховищі, тож для ely.by потрібне GNOME Keyring, KWallet чи інше сховище з підтримкою Secret Service.
+
+## Запуск із коду
+
+Потрібні [Node.js 22+](https://nodejs.org), [Rust](https://rustup.rs) і системні залежності:
+
+- **Windows:** [Microsoft C++ Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) з пунктом «Desktop development with C++» і WebView2 (у Windows 11 уже є).
+- **macOS:** `xcode-select --install`
+- **Linux (Ubuntu, Debian):** `sudo apt install build-essential libwebkit2gtk-4.1-dev librsvg2-dev libdbus-1-dev patchelf`
+
+Для інших дистрибутивів дивись [залежності Tauri](https://v2.tauri.app/start/prerequisites/). Далі всюди однаково:
+
+```sh
+git clone https://github.com/SashaSashaaa/brynza-launcher.git
+cd brynza-launcher
+npm install
+npm run tauri dev      # режим розробки
+npm run tauri build    # установники у target/release/bundle
+```
 
 ## Стан плану
 
