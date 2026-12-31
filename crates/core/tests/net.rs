@@ -246,7 +246,7 @@ async fn mods_follow_the_game_version() {
     assert!(links(&dl, &dir, &inst, &list(&store)).await.unwrap().wrong.len() >= 6);
     let fit = Fit::plan(&dl, &dir, &inst, &list(&store)).await.unwrap();
     fetch(&dl, &dir, &fit.items, &quiet()).await.unwrap();
-    store.apply_fit(&dir, "a", &fit).unwrap();
+    store.apply_fit(&dir, &inst, &fit).unwrap();
     let after = list(&store);
     println!(
         "{:#?}",
@@ -287,4 +287,51 @@ async fn litematica_brings_malilib() {
     let items = plan(&dl, &i, &HashSet::new(), "litematica", Kind::Mod).await.unwrap();
     let names: Vec<_> = items.iter().map(|i| i.title.as_str()).collect();
     assert_eq!(names, ["Litematica", "MaLiLib"]);
+}
+
+/// Налаштування Fabulously Optimized для 26.3 мають стати налаштуваннями для 1.21.11.
+#[tokio::test]
+#[ignore]
+async fn pack_settings_follow_the_game_version() {
+    let (_d, paths, store, dl) = world();
+    let id = "1KVo5zza";
+    let mut inst = Instance {
+        id: "a".into(),
+        name: "x".into(),
+        version_id: "26.3".into(),
+        loader: Some(Loader::Fabric),
+        loader_version: None,
+        memory_mb: None,
+        last_played: None,
+        played: 0,
+        scene: None,
+    };
+    let bytes = modpack_file(&dl, id, Some(&inst)).await.unwrap();
+    let added = import_pack(&paths, &dl, bytes, Some((&inst, &[])), &quiet())
+        .await
+        .unwrap();
+    let dir = paths.instance("a").unwrap();
+    store.put_instance(&added.inst).unwrap();
+    store.put_content(&dir, "a", &added.items).unwrap();
+    store.put_pack("a", id, None, &added).unwrap();
+    let script =
+        || std::fs::read_to_string(dir.join("config/crash_assistant/scripts/log_analysis/blame-mods.jexl")).unwrap();
+    assert!(script().contains("expectedJavaVersion = \"25\""));
+    inst.version_id = "1.21.11".into();
+    store.put_instance(&inst).unwrap();
+    let list = store.content(&dir, "a").unwrap();
+    let mut fit = brynza_core::fit::Fit::plan(&dl, &dir, &inst, &list).await.unwrap();
+    fit.packs(&dl, &inst, store.stale_packs(&inst).unwrap()).await.unwrap();
+    fetch(&dl, &dir, &fit.items, &quiet()).await.unwrap();
+    store.apply_fit(&dir, &inst, &fit).unwrap();
+    println!(
+        "{:?}",
+        script()
+            .lines()
+            .filter(|l| l.contains("expected"))
+            .take(5)
+            .collect::<Vec<_>>()
+    );
+    assert!(!script().contains("\"26.3\"") && !script().contains("expectedJavaVersion = \"25\""));
+    assert!(store.stale_packs(&inst).unwrap().is_empty());
 }

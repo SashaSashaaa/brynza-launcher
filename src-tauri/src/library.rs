@@ -317,9 +317,11 @@ pub fn pack_list(app: State<'_, App>, id: String) -> CmdResult<Vec<Pack>> {
 pub async fn content_links(app: State<'_, App>, id: String) -> CmdResult<Links> {
     let inst = app.store.lock().unwrap().instance(&id).map_err(text)?;
     let (d, list) = (dir(&app, &id)?, entries(&app, &id)?);
-    fit::links(&app.installer.downloader, &d, &inst, &list)
+    let packs = app.store.lock().unwrap().stale_packs(&inst).map_err(text)?;
+    let links = fit::links(&app.installer.downloader, &d, &inst, &list)
         .await
-        .map_err(text)
+        .map_err(text)?;
+    Ok(Links { packs, ..links })
 }
 
 /// Замінює моди від іншої версії гри; повертає назви вимкнених, бо для них збірки немає.
@@ -333,15 +335,17 @@ pub async fn content_fit(handle: AppHandle, app: State<'_, App>, id: String) -> 
         &app.installer.downloader,
         progress_sink(&handle, "queue-progress"),
     );
+    let packs = app.store.lock().unwrap().stale_packs(&inst).map_err(text)?;
     let work = async {
-        let fit = Fit::plan(dl, &d, &inst, &list).await?;
+        let mut fit = Fit::plan(dl, &d, &inst, &list).await?;
+        fit.packs(dl, &inst, packs).await?;
         content::fetch(dl, &d, &fit.items, &progress).await?;
         Ok(fit)
     };
     let Some(fit) = cancellable(&app.queue, work).await? else {
         return Ok(None);
     };
-    app.store.lock().unwrap().apply_fit(&d, &id, &fit).map_err(text)?;
+    app.store.lock().unwrap().apply_fit(&d, &inst, &fit).map_err(text)?;
     Ok(Some(fit.off.into_iter().map(|o| o.1).collect()))
 }
 

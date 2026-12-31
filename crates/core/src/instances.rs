@@ -132,7 +132,7 @@ impl Store {
             [&copy.id, id],
         )?;
         self.db.execute(
-            "INSERT INTO packs SELECT ?1, id, title, icon, files, needs FROM packs WHERE instance_id = ?2",
+            "INSERT INTO packs SELECT ?1, id, title, icon, files, needs, target FROM packs WHERE instance_id = ?2",
             [&copy.id, id],
         )?;
         Ok(copy)

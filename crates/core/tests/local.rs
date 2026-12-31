@@ -305,3 +305,80 @@ fn maps_and_schematics_from_files() {
     assert_eq!(files(), ["Дім.litematic"]);
     assert!(maps::remove_schematic(&game, "../options.txt").is_err() && maps::world(&p, "i", "..").is_err());
 }
+
+#[test]
+fn pack_settings_follow_the_game_version() {
+    use brynza_core::download::sha1_bytes;
+    let (_d, p) = world();
+    let store = Store::open(&p.database()).unwrap();
+    let mut inst = Instance {
+        id: "a".into(),
+        name: "x".into(),
+        version_id: "26.3".into(),
+        loader: None,
+        loader_version: None,
+        memory_mb: None,
+        last_played: None,
+        played: 0,
+        scene: None,
+    };
+    let dir = p.instance("a").unwrap();
+    let write = |f: &str, s: &str| {
+        std::fs::create_dir_all(dir.join(f).parent().unwrap()).unwrap();
+        std::fs::write(dir.join(f), s).unwrap();
+    };
+    let old = [
+        "config/same",
+        "config/edited",
+        "config/gone",
+        "config/deleted",
+        "saves/w/level.dat",
+    ];
+    old.iter().for_each(|f| write(f, "old"));
+    let mut added = brynza_core::packs::Added {
+        inst: inst.clone(),
+        name: "P".into(),
+        items: vec![],
+        files: old.iter().map(|f| (f.to_string(), sha1_bytes(b"old"))).collect(),
+        needs: vec![],
+    };
+    store.put_pack("a", "p", None, &added).unwrap();
+    store.put_pack("a", "file-P", None, &added).unwrap();
+    assert!(store.stale_packs(&inst).unwrap().is_empty());
+    inst.version_id = "1.21.11".into();
+    assert_eq!(store.stale_packs(&inst).unwrap(), ["p"]);
+    // Повторне встановлення не міняє старих файлів, тож модпак і далі застарілий.
+    (added.inst, added.files) = (inst.clone(), vec![]);
+    store.put_pack("a", "p", None, &added).unwrap();
+    assert_eq!(store.stale_packs(&inst).unwrap(), ["p"]);
+    write("config/edited", "mine");
+    write("config/own", "mine");
+    std::fs::remove_file(dir.join("config/deleted")).unwrap();
+    let new = [
+        "config/same",
+        "config/edited",
+        "config/deleted",
+        "config/own",
+        "config/new",
+        "mods/x.jar",
+    ];
+    let new = new.iter().map(|f| (f.to_string(), b"new".to_vec())).collect();
+    store.refit_pack(&dir, &inst, "p", Some(&new)).unwrap();
+    let read = |f: &str| std::fs::read_to_string(dir.join(f)).unwrap_or_default();
+    let got = [
+        "config/same",
+        "config/edited",
+        "config/gone",
+        "config/deleted",
+        "saves/w/level.dat",
+        "config/own",
+        "config/new",
+        "mods/x.jar",
+    ]
+    .map(read);
+    assert_eq!(got, ["new", "mine", "", "", "old", "mine", "new", ""]);
+    assert!(store.stale_packs(&inst).unwrap().is_empty());
+    let r = store.removal("a", "p").unwrap();
+    store.remove_pack(&dir, "a", &r).unwrap();
+    assert!(!dir.join("config/new").exists() && dir.join("config/own").exists());
+}

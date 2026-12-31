@@ -17,7 +17,7 @@ const GROUPS: [Installed, Key][] = [
   ["shader", "Shaders"],
 ];
 const FEW = 7;
-const NO_LINKS: Links = { needs: {}, wrong: [] };
+const NO_LINKS: Links = { needs: {}, wrong: [], packs: [] };
 
 /** Модпак у наявний профіль: моди додаються до тих, що вже є. */
 export const packJob = (id: string, h: Hit, reload: () => Promise<void>) => ({
@@ -161,6 +161,7 @@ export function Mods() {
     }, done);
   const needed = (e: Entry) => (e.enabled && e.projectId && links.needs[e.projectId]) || [];
   const wrong = items.filter((e) => e.enabled && links.wrong.includes(e.file));
+  const misfit = wrong.length + links.packs.length;
   const names = (l: string[]) =>
     l.length > 2 ? t("{list} and {n} more", { list: l.slice(0, 2).join(", "), n: l.length - 2 }) : l.join(", ");
   const askDelete = (e: Entry) => {
@@ -248,9 +249,9 @@ export function Mods() {
                 {t("Check for updates")}
               </button>
             )}
-            {wrong.length > 0 && (
+            {misfit > 0 && (
               <button className="ghost warn" disabled={busy || locked} onClick={() => queue.add(fitJob(inst, act))}>
-                {t("Match to {version} ({n})", { version: inst.versionId, n: wrong.length })}
+                {t("Match to {version} ({n})", { version: inst.versionId, n: misfit })}
               </button>
             )}
             {updates && (

@@ -1,13 +1,13 @@
 //! Модпаки, додані в профіль: що саме вони принесли і як це прибрати.
 use crate::content::{versions_by_hash, Entry, Item};
-use crate::download::{sha1_file, Downloader};
+use crate::download::{sha1_bytes, sha1_file, write_atomic, Downloader};
 use crate::instances::Instance;
 use crate::paths::safe_join;
 use crate::settings::Store;
 use crate::Result;
 use rusqlite::params;
 use serde::Serialize;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 /// Результат встановлення модпака.
@@ -35,14 +35,16 @@ impl Store {
         let mut files = self.pack_files(instance, id)?;
         files.extend(a.files.iter().cloned());
         self.db.execute(
-            "INSERT OR REPLACE INTO packs (instance_id, id, title, icon, files, needs) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            "INSERT INTO packs (instance_id, id, title, icon, files, needs, target) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             ON CONFLICT DO UPDATE SET title = ?3, icon = ?4, files = ?5, needs = ?6",
             params![
                 instance,
                 id,
                 a.name,
                 icon,
                 serde_json::to_string(&files).unwrap_or_default(),
-                serde_json::to_string(&a.needs).unwrap_or_default()
+                serde_json::to_string(&a.needs).unwrap_or_default(),
+                a.inst.target()
             ],
         )?;
         for i in &a.items {
@@ -70,6 +72,62 @@ impl Store {
             })?
             .collect::<rusqlite::Result<_>>()?;
         Ok(all)
+    }
+
+    /// Модпаки з каталогу, чиї налаштування від іншої версії гри (або невідомо від якої).
+    pub fn stale_packs(&self, inst: &Instance) -> Result<Vec<String>> {
+        let mut q = self.db.prepare(
+            "SELECT id FROM packs WHERE instance_id = ?1 AND id NOT LIKE 'file-%' AND target IS NOT ?2 ORDER BY id",
+        )?;
+        let all = q
+            .query_map([&inst.id, &inst.target()], |r| r.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        Ok(all)
+    }
+
+    /// Міняє налаштування модпака на `new`. Змінене користувачем чи грою та видалене лишається як є.
+    pub fn refit_pack(&self, game_dir: &Path, inst: &Instance, id: &str, new: Option<&Overrides>) -> Result<()> {
+        let mut files = self.pack_files(&inst.id, id)?;
+        if let Some(new) = new {
+            let same = |path: &str, sha1: &str| -> Result<bool> {
+                Ok(sha1_file(&safe_join(game_dir, path)?).is_ok_and(|h| h == sha1))
+            };
+            let mut write = Vec::new();
+            for (path, data) in new.iter().filter(|(p, _)| is_config(p)) {
+                let to = safe_join(game_dir, path)?;
+                let ours = match files.iter().rfind(|f| f.0 == *path) {
+                    Some((_, sha1)) => same(path, sha1)?,
+                    None => !to.exists(),
+                };
+                if ours {
+                    write.push((path, to, data));
+                }
+            }
+            let mut kept = Vec::new();
+            for (path, sha1) in files {
+                if is_config(&path) && !new.contains_key(&path) && same(&path, &sha1)? {
+                    let p = safe_join(game_dir, &path)?;
+                    std::fs::remove_file(&p).map_err(crate::Error::io(&p))?;
+                } else if !write.iter().any(|w| *w.0 == path) {
+                    kept.push((path, sha1));
+                }
+            }
+            for (path, to, data) in write {
+                write_atomic(&to, data)?;
+                kept.push((path.clone(), sha1_bytes(data)));
+            }
+            files = kept;
+        }
+        self.db.execute(
+            "UPDATE packs SET files = ?3, target = ?4 WHERE instance_id = ?1 AND id = ?2",
+            params![
+                inst.id,
+                id,
+                serde_json::to_string(&files).unwrap_or_default(),
+                inst.target()
+            ],
+        )?;
+        Ok(())
     }
 
     fn pack_files(&self, instance: &str, id: &str) -> Result<Vec<(String, String)>> {
@@ -164,6 +222,15 @@ impl Store {
         )?;
         Ok(kept)
     }
+}
+
+pub type Overrides = BTreeMap<String, Vec<u8>>;
+
+/// Світи, ресурспаки й моди з модпака не чіпаємо.
+fn is_config(path: &str) -> bool {
+    ["config/", "defaultconfigs/", "kubejs/", "scripts/"]
+        .iter()
+        .any(|d| path.starts_with(d))
 }
 
 /// sha1 файлів, доданих вручну: про них база не знає.

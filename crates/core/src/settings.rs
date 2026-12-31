@@ -128,6 +128,14 @@ impl Store {
                  COMMIT;",
             )?;
         }
+        if version < 6 {
+            db.execute_batch(
+                "BEGIN;
+                 ALTER TABLE packs ADD COLUMN target TEXT;
+                 PRAGMA user_version = 6;
+                 COMMIT;",
+            )?;
+        }
         Ok(Store { db })
     }
 

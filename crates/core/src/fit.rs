@@ -2,7 +2,7 @@
 use crate::content::{best, latest, plan, titles, versions_by_hash, Entry, Item, Kind};
 use crate::download::Downloader;
 use crate::instances::Instance;
-use crate::packs::loose;
+use crate::packs::{loose, Overrides};
 use crate::settings::Store;
 use crate::{content, Error, Result};
 use serde::Serialize;
@@ -15,6 +15,8 @@ pub struct Links {
     pub needs: HashMap<String, Vec<String>>,
     /// Файли модів, зроблених для іншої версії гри чи іншого завантажувача.
     pub wrong: Vec<String>,
+    /// Модпаки з налаштуваннями від іншої версії гри.
+    pub packs: Vec<String>,
 }
 
 #[derive(Debug, Default)]
@@ -24,6 +26,8 @@ pub struct Fit {
     pub old: Vec<String>,
     /// Моди без збірки для цієї версії: файл і назва.
     pub off: Vec<(String, String)>,
+    /// Модпак → його файли для цієї версії.
+    pub packs: Vec<(String, Option<Overrides>)>,
 }
 
 /// sha1 увімкнених модів; для доданих вручну рахується з файлу.
@@ -99,11 +103,21 @@ impl Fit {
         titles(dl, &mut fit.items).await?;
         Ok(fit)
     }
+
+    /// `ids` — зі [`Store::stale_packs`].
+    pub async fn packs(&mut self, dl: &Downloader, inst: &Instance, ids: Vec<String>) -> Result<()> {
+        for id in ids {
+            let files = content::pack_overrides(dl, &id, inst).await?;
+            self.packs.push((id, files));
+        }
+        Ok(())
+    }
 }
 
 impl Store {
     /// Файли з `fit.items` уже мають лежати в профілі.
-    pub fn apply_fit(&self, game_dir: &Path, instance: &str, fit: &Fit) -> Result<()> {
+    pub fn apply_fit(&self, game_dir: &Path, inst: &Instance, fit: &Fit) -> Result<()> {
+        let instance = inst.id.as_str();
         self.put_content(game_dir, instance, &fit.items)?;
         for f in fit.old.iter().filter(|f| fit.items.iter().all(|i| i.file != **f)) {
             self.remove_content(game_dir, instance, Kind::Mod, f)?;
@@ -113,6 +127,9 @@ impl Store {
                 Err(Error::Io { .. }) if !game_dir.join("mods").join(f).exists() => {}
                 r => r?,
             }
+        }
+        for (id, files) in &fit.packs {
+            self.refit_pack(game_dir, inst, id, files.as_ref())?;
         }
         Ok(())
     }

@@ -48,8 +48,8 @@ export type Instance = {
   /** Фон на головній; null — автоматично. */
   scene: string | null;
 };
-/** `wrong` — файли модів для іншої версії гри. */
-export type Links = { needs: Record<string, string[]>; wrong: string[] };
+/** `wrong` — файли модів, `packs` — модпаки з налаштуваннями для іншої версії гри. */
+export type Links = { needs: Record<string, string[]>; wrong: string[]; packs: string[] };
 export type Progress = { stage: string; doneFiles: number; totalFiles: number; doneBytes: number; totalBytes: number };
 export type LogLine = { level: string; source: string; text: string };
 export type Exit = { code: number | null; stopped: boolean };

@@ -9,7 +9,7 @@ use crate::{Error, Result};
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::io::{Read, Write};
 use std::path::Path;
 
@@ -574,7 +574,41 @@ struct PackFile {
     file_size: u64,
 }
 
-pub async fn modpack_file(dl: &Downloader, project: &str, into: Option<&Instance>) -> Result<Vec<u8>> {
+/// Файли з `overrides`, а поверх них — із `client-overrides`.
+fn overrides(zip: &mut zip::ZipArchive<std::io::Cursor<Vec<u8>>>) -> Result<BTreeMap<String, Vec<u8>>> {
+    let bad = |_| Error::Archive("modpack".into());
+    let mut out = BTreeMap::new();
+    for prefix in ["overrides/", "client-overrides/"] {
+        for i in 0..zip.len() {
+            let mut e = zip.by_index(i).map_err(|_| Error::Archive("modpack".into()))?;
+            let name = e.name().to_string();
+            let Some(rel) = name.strip_prefix(prefix).filter(|r| !r.is_empty() && !e.is_dir()) else {
+                continue;
+            };
+            let mut data = Vec::new();
+            e.read_to_end(&mut data).map_err(bad)?;
+            out.insert(rel.to_string(), data);
+        }
+    }
+    Ok(out)
+}
+
+/// Власні файли модпака для версії профілю; `None`, якщо такої збірки немає.
+pub(crate) async fn pack_overrides(
+    dl: &Downloader,
+    project: &str,
+    inst: &Instance,
+) -> Result<Option<BTreeMap<String, Vec<u8>>>> {
+    let list = pack_versions(dl, project, Some(inst)).await?;
+    if list.is_empty() {
+        return Ok(None);
+    }
+    let bytes = pack_bytes(dl, &list).await?;
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|_| Error::Archive("modpack".into()))?;
+    overrides(&mut zip).map(Some)
+}
+
+async fn pack_versions(dl: &Downloader, project: &str, into: Option<&Instance>) -> Result<Vec<Version>> {
     let mut url = format!("{API}/project/{project}/version");
     if let Some(i) = into {
         url += &format!("?game_versions={}", enc(&json!([i.version_id])));
@@ -584,12 +618,21 @@ pub async fn modpack_file(dl: &Downloader, project: &str, into: Option<&Instance
         // Фільтр `loaders` для модпаків сервер ігнорує.
         let ids = loader_ids(i.loader);
         list.retain(|v| ids.is_empty() || v.loaders.iter().any(|l| ids.contains(&l.as_str())));
-        if list.is_empty() {
-            return Err(Error::Other(
-                "This modpack has no version for this profile. Install it as a new profile.".into(),
-            ));
-        }
     }
+    Ok(list)
+}
+
+pub async fn modpack_file(dl: &Downloader, project: &str, into: Option<&Instance>) -> Result<Vec<u8>> {
+    let list = pack_versions(dl, project, into).await?;
+    if into.is_some() && list.is_empty() {
+        return Err(Error::Other(
+            "This modpack has no version for this profile. Install it as a new profile.".into(),
+        ));
+    }
+    pack_bytes(dl, &list).await
+}
+
+async fn pack_bytes(dl: &Downloader, list: &[Version]) -> Result<Vec<u8>> {
     let v = list.iter().find(|v| v.version_type == "release").or(list.first());
     let f = v
         .and_then(|v| v.file())
@@ -777,17 +820,8 @@ pub async fn import_pack(
         }
     }
     dl.ensure("Modpack", tasks, Check::Full, progress).await?;
-    for prefix in ["overrides/", "client-overrides/"] {
-        for i in 0..zip.len() {
-            let mut e = zip.by_index(i).map_err(|_| Error::Archive("modpack".into()))?;
-            let name = e.name().to_string();
-            let Some(rel) = name.strip_prefix(prefix).filter(|r| !r.is_empty() && !e.is_dir()) else {
-                continue;
-            };
-            let mut data = Vec::new();
-            e.read_to_end(&mut data).map_err(|_| Error::Archive("modpack".into()))?;
-            crate::download::write_atomic(&safe_join(dir, rel)?, &data)?;
-        }
+    for (rel, data) in overrides(&mut zip)? {
+        crate::download::write_atomic(&safe_join(dir, &rel)?, &data)?;
     }
     let kinds: Vec<Kind> = items.iter().map(|i| i.kind).collect();
     titles(dl, &mut items).await?;
