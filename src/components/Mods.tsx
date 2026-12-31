@@ -183,7 +183,8 @@ export function Mods() {
           key={tab + id}
           kind={tab}
           id={id}
-          have={new Set(items.map((e) => e.projectId ?? ""))}
+          have={new Map(items.map((e) => [e.projectId ?? "", e]))}
+          onRemove={(e) => change(() => api.removeContent(id, e))}
           onInstall={(h) =>
             queue.add({
               key: `${id}/${h.projectId}`,
@@ -204,11 +205,13 @@ export function Hits({
   id,
   have,
   onInstall,
+  onRemove,
 }: {
   kind: Kind;
   id: string | null;
-  have: Set<string>;
+  have: Map<string, Entry>;
   onInstall: (h: Hit) => void;
+  onRemove?: (e: Entry) => void;
 }) {
   const { phase, queue } = useApp();
   const { jobs, progress } = useQueue(queue);
@@ -289,6 +292,7 @@ export function Hits({
                 : job
                   ? "retry"
                   : "get";
+          const mine = state === "ok" ? have.get(h.projectId) : undefined;
           return (
             <li key={h.projectId}>
               <Icon url={h.iconUrl} />
@@ -299,6 +303,22 @@ export function Hits({
                   {h.author} · {t("{n} downloads", { n: compact(h.downloads) })}
                 </span>
               </div>
+              {onRemove && (
+                <span className="slot">
+                  {mine && (
+                    <Act
+                      icon="trash"
+                      label={t("Delete")}
+                      ask={t("Really delete?")}
+                      disabled={phase !== "idle"}
+                      onClick={() => {
+                        queue.cancel(key);
+                        onRemove(mine);
+                      }}
+                    />
+                  )}
+                </span>
+              )}
               <GetButton
                 state={state}
                 title={h.title}

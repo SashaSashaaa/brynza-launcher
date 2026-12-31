@@ -47,7 +47,7 @@ export function Instances() {
             {t("Back")}
           </button>
         </header>
-        <Hits kind="modpack" id={null} have={new Set()} onInstall={(h: Hit) => void imported(h.projectId)} />
+        <Hits kind="modpack" id={null} have={new Map()} onInstall={(h: Hit) => void imported(h.projectId)} />
       </>
     );
   return (

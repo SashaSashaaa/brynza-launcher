@@ -1042,6 +1042,11 @@ svg.icon {
   background: var(--raised);
   border: 2px solid var(--line);
 }
+.slot {
+  flex: none;
+  width: 40px;
+  height: 40px;
+}
 .act svg {
   fill: currentColor;
 }
