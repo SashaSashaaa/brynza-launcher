@@ -32,6 +32,12 @@ jobs:
       - run: npm test
       - run: cargo test --locked -p brynza-core
       - run: npm run tauri build -- ${{ matrix.args }}
+      - if: runner.os == 'macOS'
+        run: |
+          hdiutil attach -nobrowse -mountpoint /tmp/dmg target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          codesign --verify --deep --strict --verbose=2 "/tmp/dmg/Brynza Launcher.app"
+          codesign -dv "/tmp/dmg/Brynza Launcher.app"
+          hdiutil detach /tmp/dmg
       - name: collect
         shell: bash
         run: |
