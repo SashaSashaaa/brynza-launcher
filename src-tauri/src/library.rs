@@ -6,6 +6,7 @@ use brynza_core::{
     fit::{self, Fit, Links},
     instances::Instance,
     loaders::{self, Loader},
+    maps::{self, Added, Schematic},
     packs::Pack,
     settings::Provider,
     skins::{self, Skin},
@@ -402,6 +403,50 @@ pub fn world_restore(app: State<'_, App>, id: String, world: String, file: Strin
 #[tauri::command(async)]
 pub fn world_forget(app: State<'_, App>, id: String, world: String, file: String) -> CmdResult<()> {
     worlds::delete_backup(&app.installer.paths, &id, &world, &file).map_err(text)
+}
+
+#[tauri::command(async)]
+pub fn world_delete(app: State<'_, App>, id: String, world: String) -> CmdResult<()> {
+    idle(&app)?;
+    let d = maps::world(&app.installer.paths, &id, &world).map_err(text)?;
+    trash::delete(&d).map_err(|e| format!("Could not move the world to the trash: {e}"))
+}
+
+/// Без `files` відкриває вікно вибору; інакше це перетягнуте у вікно.
+#[tauri::command(async)]
+pub fn map_add(handle: AppHandle, app: State<'_, App>, id: String, files: Option<Vec<PathBuf>>) -> CmdResult<Added> {
+    let files = match files {
+        Some(f) => f,
+        None => handle
+            .dialog()
+            .file()
+            .add_filter(
+                "ZIP, Litematica, WorldEdit",
+                &["zip", "litematic", "schem", "schematic", "nbt"],
+            )
+            .blocking_pick_files()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|f| f.into_path().map_err(|e| e.to_string()))
+            .collect::<CmdResult<_>>()?,
+    };
+    let mut all = Added::default();
+    for f in files {
+        let one = maps::add(&app.installer.paths, &id, &f).map_err(text)?;
+        all.maps.extend(one.maps);
+        all.schematics.extend(one.schematics);
+    }
+    Ok(all)
+}
+
+#[tauri::command(async)]
+pub fn schematic_list(app: State<'_, App>, id: String) -> CmdResult<Vec<Schematic>> {
+    Ok(maps::schematics(&dir(&app, &id)?))
+}
+
+#[tauri::command(async)]
+pub fn schematic_remove(app: State<'_, App>, id: String, file: String) -> CmdResult<()> {
+    maps::remove_schematic(&dir(&app, &id)?, &file).map_err(text)
 }
 
 #[tauri::command(async)]

@@ -1170,3 +1170,6 @@ svg.icon {
   color: var(--bad);
   font-weight: 500;
 }
+.intro {
+  margin-bottom: 14px;
+}

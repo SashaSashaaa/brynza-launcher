@@ -14,6 +14,7 @@ pub struct World {
     pub modified: u64,
     pub size: u64,
     pub exists: bool,
+    pub version: Option<String>,
     pub backups: Vec<Backup>,
 }
 
@@ -79,6 +80,7 @@ pub fn list(paths: &Paths, inst: &str) -> Result<Vec<World>> {
             modified: modified(&dir.join("level.dat")),
             size: size(&dir),
             exists: dir.is_dir(),
+            version: crate::maps::game_version(&dir.join("level.dat")),
             name,
             backups,
         });

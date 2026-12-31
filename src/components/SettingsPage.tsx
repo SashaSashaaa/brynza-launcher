@@ -103,6 +103,11 @@ export function SettingsPage() {
           </div>
           <span className="note">{t("The check compares file hashes and downloads damaged files again.")}</span>
         </div>
+        <p className="note">
+          {t("Version {version}", { version: info.launcherVersion })}
+          {" · "}
+          {t("Unofficial launcher, not affiliated with Mojang or Microsoft.")}
+        </p>
       </div>
     </>
   );

@@ -268,3 +268,23 @@ async fn mods_follow_the_game_version() {
         .flatten()
         .all(|e| !e.file_name().to_string_lossy().starts_with(".new")));
 }
+
+#[tokio::test]
+#[ignore]
+async fn litematica_brings_malilib() {
+    let (_d, _p, _s, dl) = world();
+    let i = Instance {
+        id: "a".into(),
+        name: "x".into(),
+        version_id: "1.21.11".into(),
+        loader: Some(Loader::Fabric),
+        loader_version: None,
+        memory_mb: None,
+        last_played: None,
+        played: 0,
+        scene: None,
+    };
+    let items = plan(&dl, &i, &HashSet::new(), "litematica", Kind::Mod).await.unwrap();
+    let names: Vec<_> = items.iter().map(|i| i.title.as_str()).collect();
+    assert_eq!(names, ["Litematica", "MaLiLib"]);
+}

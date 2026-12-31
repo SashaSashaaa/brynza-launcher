@@ -262,11 +262,6 @@ export default function App() {
                 {t("Update to {version}", { version: update })}
               </button>
             )}
-            <p>
-              {t("Unofficial launcher, not affiliated with Mojang or Microsoft.")}
-              <br />
-              {t("Version {version}", { version: info.launcherVersion })}
-            </p>
           </div>
         </nav>
         <main className={`page page-${page}`}>

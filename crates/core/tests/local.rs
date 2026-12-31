@@ -236,3 +236,72 @@ async fn pack_keeps_files_of_the_profile() {
         .is_err());
     assert_eq!(std::fs::read_dir(p.root.join("instances")).unwrap().count(), 2);
 }
+
+#[test]
+fn maps_and_schematics_from_files() {
+    use brynza_core::maps;
+    use std::io::Write;
+    let (d, p) = world();
+    let pack = |name: &str, files: &[(&str, &[u8])]| {
+        let path = d.path().join(name);
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        for (n, b) in files {
+            z.start_file(*n, zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(b).unwrap();
+        }
+        z.finish().unwrap();
+        path
+    };
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gz.write_all(b"\x0a\x00\x00\x0a\x00\x04Data\x0a\x00\x07Version\x03\x00\x02Id\x00\x00\x0f\x9f\x08\x00\x04Name\x00\x061.21.1\x00\x00\x00")
+        .unwrap();
+    let level = gz.finish().unwrap();
+    let game = p.instance("i").unwrap();
+
+    let nested = pack(
+        "a.zip",
+        &[
+            ("readme.txt", b"x"),
+            ("maps/Острів: 1/level.dat", &level),
+            ("maps/Острів: 1/region/r.0.0.mca", b"r"),
+            ("maps/Острів: 1/session.lock", b"l"),
+            ("maps/Острів: 1/old/level.dat", b"x"),
+            ("__MACOSX/maps/level.dat", b"x"),
+        ],
+    );
+    assert_eq!(maps::add(&p, "i", &nested).unwrap().maps, ["Острів 1"]);
+    assert_eq!(maps::add(&p, "i", &nested).unwrap().maps, ["Острів 1 (2)"]);
+    let w = game.join("saves/Острів 1");
+    assert!(w.join("region/r.0.0.mca").is_file() && !w.join("session.lock").exists());
+    let flat = pack("Flat.zip", &[("level.dat", &level), ("data\\x.dat", b"1")]);
+    assert_eq!(maps::add(&p, "i", &flat).unwrap().maps, ["Flat"]);
+    assert!(game.join("saves/Flat/data/x.dat").is_file());
+    assert_eq!(maps::add(&p, "i", &w).unwrap().maps, ["Острів 1 (3)"]);
+    let list = worlds::list(&p, "i").unwrap();
+    assert!(list.len() == 4 && list.iter().all(|w| w.version.as_deref() == Some("1.21.1")));
+
+    for bad in [
+        pack("evil.zip", &[("level.dat", &level), ("../../x", b"1")]),
+        pack("none.zip", &[("a.txt", b"1")]),
+        nested.with_extension("rar"),
+    ] {
+        assert!(maps::add(&p, "i", &bad).is_err());
+    }
+    assert_eq!(std::fs::read_dir(game.join("saves")).unwrap().count(), 4);
+
+    std::fs::create_dir_all(game.join("config/worldedit")).unwrap();
+    let many = pack(
+        "s.zip",
+        &[("x/Дім.litematic", b"1"), ("x/a.schem", b"22"), ("x/b.txt", b"")],
+    );
+    assert_eq!(
+        maps::add(&p, "i", &many).unwrap().schematics,
+        ["Дім.litematic", "a.schem"]
+    );
+    assert!(game.join("config/worldedit/schematics/a.schem").is_file());
+    let files = || maps::schematics(&game).into_iter().map(|s| s.file).collect::<Vec<_>>();
+    assert_eq!(files(), ["a.schem", "Дім.litematic"]);
+    maps::remove_schematic(&game, "a.schem").unwrap();
+    assert_eq!(files(), ["Дім.litematic"]);
+    assert!(maps::remove_schematic(&game, "../options.txt").is_err() && maps::world(&p, "i", "..").is_err());
+}

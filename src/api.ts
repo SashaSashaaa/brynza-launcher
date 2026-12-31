@@ -71,7 +71,10 @@ export type Hit = {
 };
 export type Pack = { id: string; title: string; iconUrl: string | null; count: number };
 export type Backup = { file: string; created: number; size: number };
-export type World = { name: string; modified: number; size: number; exists: boolean; backups: Backup[] };
+export type Schematic = { file: string; size: number };
+export type World = { name: string; modified: number; size: number; exists: boolean;
+  /** Версія гри, у якій світ відкривали востаннє. */
+  version: string | null; backups: Backup[] };
 export type Advice = { title: string; advice: string };
 export type Skin = {
   id: string;
@@ -83,7 +86,7 @@ export type Skin = {
   image: string;
 };
 export type DeviceCode = { user_code: string; verification_uri: string };
-export type Site = "minecraft" | "ely-register" | "ely-skins" | "microsoft-code" | "releases";
+export type Site = "minecraft" | "ely-register" | "ely-skins" | "microsoft-code" | "releases" | "maps" | "schematics";
 
 export const api = {
   startup: () => invoke<Startup>("startup"),
@@ -133,6 +136,12 @@ export const api = {
   backup: (id: string, world: string) => invoke<void>("world_backup", { id, world }),
   restore: (id: string, world: string, file: string) => invoke<void>("world_restore", { id, world, file }),
   forgetBackup: (id: string, world: string, file: string) => invoke<void>("world_forget", { id, world, file }),
+  deleteWorld: (id: string, world: string) => invoke<void>("world_delete", { id, world }),
+  /** `files` — перетягнуті шляхи; null — вікно вибору. */
+  addMaps: (id: string, files: string[] | null) =>
+    invoke<{ maps: string[]; schematics: string[] }>("map_add", { id, files }),
+  schematics: (id: string) => invoke<Schematic[]>("schematic_list", { id }),
+  removeSchematic: (id: string, file: string) => invoke<void>("schematic_remove", { id, file }),
   diagnose: (id: string, tail: string) => invoke<Advice[]>("diagnose", { id, tail }),
   skins: () => invoke<Skin[]>("skin_list"),
   saveSkin: (s: { id: string | null; name: string; tags: string; slim: boolean; png: string }) =>

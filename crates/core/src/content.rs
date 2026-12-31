@@ -604,7 +604,7 @@ pub async fn modpack_file(dl: &Downloader, project: &str, into: Option<&Instance
 }
 
 /// Тека, що зникає разом із невдалим або скасованим встановленням.
-struct Temp(std::path::PathBuf);
+pub(crate) struct Temp(pub(crate) std::path::PathBuf);
 impl Drop for Temp {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
