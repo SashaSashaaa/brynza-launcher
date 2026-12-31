@@ -127,8 +127,9 @@ button:disabled {
 .nav-icon {
   flex: none;
 }
-.nav-play[aria-current] .nav-icon {
-  filter: brightness(0);
+.nav[aria-current] .nav-icon {
+  background: var(--raised);
+  box-shadow: 4px 0 var(--raised), -4px 0 var(--raised), 0 4px var(--raised), 0 -4px var(--raised);
 }
 .nav-line {
   flex: none;

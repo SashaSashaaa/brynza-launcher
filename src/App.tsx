@@ -253,7 +253,7 @@ export default function App() {
           {PAGES.map(([id, label]) => (
             <Fragment key={id}>
               {(id === "instances" || id === "journal") && <i className="nav-line" />}
-              <button className={`nav nav-${id}`} aria-current={(page === "accounts" ? "play" : page) === id ? "page" : undefined} onClick={() => go(id)}>
+              <button className="nav" aria-current={(page === "accounts" ? "play" : page) === id ? "page" : undefined} onClick={() => go(id)}>
                 <NavIcon id={id} />
                 <span>{t(label)}</span>
                 {id === "mods" && total !== null && <span className="nav-load">{total}%</span>}
